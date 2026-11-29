@@ -448,8 +448,10 @@ class BspPackageTests(unittest.TestCase):
             '.zst': subprocess.check_output(['zstd', '-q', '-c'], input=b'local replacement'),
         }
         self.assertEqual(set(metadata['compressed_firmware']), {relative + suffix for suffix in compressed})
-        foreign = self.base / 'foreign-package'
-        foreign.mkdir()
+        # makepkg drops root in CI. Its workspace cannot be nested under the
+        # root-owned, mode-0700 test directory.
+        foreign = Path(self.enterContext(tempfile.TemporaryDirectory(
+            prefix='sunuefi-bsp-foreign-', dir='/tmp')))
         foreign_name = 'local-keyboard-firmware'
         for suffix, data in compressed.items():
             (foreign / (Path(relative).name + suffix)).write_bytes(data)
