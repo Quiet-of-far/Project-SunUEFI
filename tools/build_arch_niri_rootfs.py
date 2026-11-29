@@ -133,9 +133,10 @@ def prepare_recipes(inputs):
     recipes = inputs / 'recipes'
     recipes.mkdir(parents=True, exist_ok=True)
     mesa = recipes / 'mesa'
-    if not (mesa / 'PKGBUILD').is_file():
-        from build.arch_mesa import recipe
-        recipe(mesa)
+    from build.arch_mesa import recipe
+    from build.iris_vaapi import recipe as iris_vaapi_recipe
+    recipe(mesa)
+    iris_vaapi_recipe(recipes / 'iris-vaapi')
     return recipes
 
 
@@ -206,15 +207,16 @@ def build(args):
             sensor_recipes(Path(work), sensors)
             Path(work).rename(sensor_recipe_dir)
     from build.arch_mesa import validate as validate_mesa
-    for name in ('mesa', 'fastrpc', 'libssc', 'iio-sensor-proxy'):
+    for name in ('mesa', 'iris-vaapi', 'fastrpc', 'libssc', 'iio-sensor-proxy'):
         packages = output / 'packages' / name
-        recipe = (recipes if name == 'mesa' else sensor_recipe_dir) / name
+        recipe = (recipes if name in ('mesa', 'iris-vaapi') else sensor_recipe_dir) / name
         manifest = packages / 'manifest.json'
         if manifest.is_file():
             if json.loads(manifest.read_text())['recipe_sha256'] != build_arch_package.recipe_sha256(recipe / 'PKGBUILD'):
                 raise ValueError('Cached Arch package recipe changed: ' + name + '. Use a fresh output.')
         else:
             build_arch_package.build(root, recipe, packages, resume=args.resume,
+                                     check=name == 'iris-vaapi',
                                      validate=validate_mesa if name == 'mesa' else None)
 
     ffmpeg = output / 'packages/ffmpeg'

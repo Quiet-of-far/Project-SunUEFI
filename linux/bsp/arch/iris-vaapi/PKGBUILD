@@ -1,0 +1,40 @@
+pkgname=piano-iris-vaapi
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='VA-API hardware video driver for Qualcomm Iris on Piano'
+arch=(aarch64)
+url=https://github.com/phxinyang/qualcomm-iris-vaapi
+license=(MIT LGPL-2.1-only)
+depends=('libva>=2.23' libdrm libglvnd mesa gcc-libs)
+makedepends=(meson ninja pkgconf ffmpeg python)
+conflicts=(libva-v4l2 libva-v4l2-iris qcom-va-driver)
+_commit=4125b1190c66ff7cf46e54c2b6d4076a01d7d1cd
+source=("qualcomm-iris-vaapi-$_commit.tar.gz::https://raw.githubusercontent.com/yzddmr6/qualcomm-iris-vaapi/e2c4d8545280dfc812fc14cd34a33c73c7631a06/source.tar.gz")
+sha256sums=(71b127e72f17a3056749de13fa68158a9f1d506f986d571f214312b5ee41b104)
+
+prepare() {
+  cd "qualcomm-iris-vaapi-$_commit"
+  for entry in "${source[@]:1}"; do
+    patch --batch --forward --fuzz=0 -p1 -i "$srcdir/$entry"
+  done
+}
+
+build() {
+  arch-meson "qualcomm-iris-vaapi-$_commit" build
+  meson compile -C build ${MAKEFLAGS:-}
+}
+
+check() {
+  local scratch="$srcdir/build/test-scratch"
+  IRIS_TEST_SCRATCH_ROOT="$scratch" \
+    IRIS_AV1_INSTALL_DIR="$scratch/av1-install-tu" \
+    IRIS_AV1_DPB_ORACLE_DIR="$scratch/av1-dpb-oracle" \
+    meson test -C build --print-errorlogs
+}
+
+package() {
+  install -Dm755 build/src/v4l2_drv_video.so "$pkgdir/usr/lib/dri/v4l2_drv_video.so"
+  ln -s v4l2_drv_video.so "$pkgdir/usr/lib/dri/msm_drv_video.so"
+  cd "qualcomm-iris-vaapi-$_commit"
+  install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" COPYING COPYING.MIT COPYING.LGPL AUTHORS CREDITS
+}

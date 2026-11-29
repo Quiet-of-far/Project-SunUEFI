@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "targets": [
+    "arch-niri"
+  ],
+  "patches": [
+    {
+      "file": "0001-pin-archive-build-version.patch",
+      "sha256": "bed76c319f4a141b2a53d4d58f2f4bd5d0b4d7bd72d728bc1ba88a0246f98daf",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/device/video/iris-vaapi/0001-pin-archive-build-version.patch",
+        "drop_when": "The upstream archive reports a stable version when built outside its own Git checkout."
+      }
+    },
+    {
+      "file": "0004-rgb-to-nv12-vpp.patch",
+      "sha256": "a2b20f3d0f2f1f248db09cc9e6646b0c91261c8a27dd4da975edec0c0b9a661d",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/device/video/iris-vaapi/0004-rgb-to-nv12-vpp.patch",
+        "drop_when": "The driver supports the equivalent linear RGB DMA-BUF to NV12 VPP path."
+      }
+    },
+    {
+      "file": "0005-retain-av1-capability-boundary.patch",
+      "sha256": "905de8e582e3e74606133eb66af9c32c4753800170157453310f319bac38675a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/device/video/iris-vaapi/0005-retain-av1-capability-boundary.patch",
+        "drop_when": "AV1 is qualified on Piano firmware and the upstream driver guards its availability appropriately."
+      }
+    }
+  ]
+}

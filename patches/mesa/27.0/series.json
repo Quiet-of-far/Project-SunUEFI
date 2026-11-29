@@ -25,6 +25,51 @@
         "url": "https://gitlab.freedesktop.org/mesa/mesa/-/merge_requests/46619",
         "drop_when": "The selected Mesa source handles EOPNOTSUPP as an empty display enumeration on render-only DRM primary nodes, returns VK_ERROR_OUT_OF_HOST_MEMORY for ENOMEM and VK_ERROR_UNKNOWN for other query failures."
       }
+    },
+    {
+      "file": "0003-turnip-a8xx-runtime-unroll.patch",
+      "sha256": "845d8c1c94561e09ded1f0b39a961f87aa9b50aa0c03ef8a05ff8b9c9d812b28",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/mesa/turnip-a8xx-runtime-unroll.patch",
+        "drop_when": "Mesa implements equivalent bounded runtime compute loop unrolling on A8xx."
+      }
+    },
+    {
+      "file": "0004-turnip-ssbo-wide-reads.patch",
+      "sha256": "db4830f1563943f55a0c17d46d5bb5ad04bcfad6ebfed611cac4274e0d8f61f0",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/mesa/turnip-ssbo-wide-reads.patch",
+        "drop_when": "Turnip implements equivalent exact-width typed reads with runtime address alignment and robust-access guards."
+      }
+    },
+    {
+      "file": "0005-turnip-a8xx-word-reuse.patch",
+      "sha256": "12a525fbc382f9af4943c058d074249488bd529ba99b407b3bbd6e2528bc9ac3",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/mesa/turnip-a8xx-word-reuse.patch",
+        "drop_when": "Mesa reuses immutable packed word loads across eligible compute-loop iterations."
+      }
+    },
+    {
+      "file": "0006-freedreno-thread-safe-tex-seqno.patch",
+      "sha256": "e86f1dd326629cb269a20a868cbef211e5335bfd6f995faa6e26be7f385a85c2",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/mesa/freedreno-thread-safe-tex-seqno.patch",
+        "drop_when": "Freedreno allocates thread-safe, nonzero texture sequence numbers."
+      }
+    },
+    {
+      "file": "0007-piano-fixes.patch",
+      "sha256": "a3b28070dedb7e2bd80a9ff1120791aa8af686b8444773529b29e9ed1116ddc4",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/mesa/piano-fixes.patch",
+        "drop_when": "Mesa publishes shared contexts after their state tracker has initialized."
+      }
     }
   ]
 }

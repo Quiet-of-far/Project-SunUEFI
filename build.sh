@@ -20,6 +20,7 @@ case "$command" in
     ;;
   linux-package) python3 tools/package/kernel.py --format pacman "$@" ;;
   mesa) python3 tools/build/mesa.py "$@" ;;
+  iris-vaapi) python3 tools/build/iris_vaapi.py "$@" ;;
   sensors) python3 tools/build/sensors.py "$@" ;;
   display-calibration) python3 tools/display/build_output_color.py "$@" ;;
   bsp)
@@ -41,7 +42,7 @@ case "$command" in
   install) python3 tools/install_piano.py "$@" ;;
   installer) python3 tools/export_installer.py "$@" ;;
   help|-h|--help)
-    printf '%s\n' 'Usage: ./build.sh sources|check|uefi|trampoline|module|module-package|boot-request|boot-repack|linux|linux-package|mesa|sensors|display-calibration|bsp|rootfs|arch-niri-rootfs|package|all|installer|install' \
+    printf '%s\n' 'Usage: ./build.sh sources|check|uefi|trampoline|module|module-package|boot-request|boot-repack|linux|linux-package|mesa|iris-vaapi|sensors|display-calibration|bsp|rootfs|arch-niri-rootfs|package|all|installer|install' \
       'Full builds need the documented builder environment; rootfs and hardware packages run in a root ARM64 build container.' \
       'Building never partitions or flashes a tablet. install is a separate explicit command.' ;;
   *) printf 'Unknown command: %s\n' "$command" >&2; exit 2 ;;

@@ -1,0 +1,38 @@
+Publish shared contexts only after state-tracker initialization.
+
+diff --git a/src/mesa/main/context.c b/src/mesa/main/context.c
+index f608580..402c5f4 100644
+--- a/src/mesa/main/context.c
++++ b/src/mesa/main/context.c
+@@ -1057,9 +1057,10 @@ _mesa_initialize_context(struct gl_context *ctx,
+ 
+    ctx->FirstTimeCurrent = GL_TRUE;
+ 
+-   simple_mtx_lock(&ctx->Shared->Mutex);
+-   list_addtail(&ctx->SharedLink, &ctx->Shared->Contexts);
+-   simple_mtx_unlock(&ctx->Shared->Mutex);
++   /* Publish only after the state tracker is fully initialized.  Keep an
++    * empty link so context creation failures can use normal teardown.
++    */
++   list_inithead(&ctx->SharedLink);
+    ctx->ReleaseResources = UTIL_DYNARRAY_INIT;
+ 
+    return GL_TRUE;
+diff --git a/src/mesa/state_tracker/st_context.c b/src/mesa/state_tracker/st_context.c
+index bc885ba..2bd1480 100644
+--- a/src/mesa/state_tracker/st_context.c
++++ b/src/mesa/state_tracker/st_context.c
+@@ -849,6 +849,13 @@ st_create_context(gl_api api, struct pipe_context *pipe,
+    if (!st) {
+       _mesa_free_context_data(ctx, true);
+       align_free(ctx);
++   } else {
++      /* Other contexts walk this list while releasing shared buffers and
++       * access ctx->st->pipe and ReleaseResources under Shared->Mutex.
++       */
++      simple_mtx_lock(&ctx->Shared->Mutex);
++      list_addtail(&ctx->SharedLink, &ctx->Shared->Contexts);
++      simple_mtx_unlock(&ctx->Shared->Mutex);
+    }
+ 
+    return st;
