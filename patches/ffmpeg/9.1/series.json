@@ -3,14 +3,19 @@
   "component": "ffmpeg-v4l2m2m",
   "upstream_version": "9.1",
   "local_revision": "sunuefi7",
-  "targets": ["nyarch-gnome", "arch-niri"],
+  "targets": [
+    "nyarch-gnome",
+    "arch-niri"
+  ],
   "source": {
     "url": "https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz",
     "filename": "ffmpeg-9.1.tar.xz",
     "size": 12557532,
     "sha256": "1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433"
   },
-  "pacman_makedepends": ["spirv-headers"],
+  "pacman_makedepends": [
+    "spirv-headers"
+  ],
   "series": [
     {
       "path": "../../../linux/bsp/patches/ffmpeg/0001-avformat-first-dts-for-chromium.patch",

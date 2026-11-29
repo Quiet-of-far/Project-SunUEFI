@@ -23,7 +23,7 @@
     },
     {
       "file": "0003-camss-pipeline.patch",
-      "sha256": "83bed98797c0c452c9ba17febaa4580e90a2a643beb5214e6958bb6948da1c5e",
+      "sha256": "641f9e970f909d1a07b09856cfdf4c58b62c8e7299488dd05cd7a4106ef03dcc",
       "upstream": {
         "status": "submitted",
         "url": "https://lists.libcamera.org/pipermail/libcamera-devel/2026-November/063341.html",
@@ -32,11 +32,11 @@
     },
     {
       "file": "0004-camss-online-tfe-pix.patch",
-      "sha256": "40d2eb63385e4759753ddaf457ccfc83d84441650ec13be12393bb3b80427fd8",
+      "sha256": "d0fbb1852ec5fc15b35156ad79ef4225d33a7cb0a74f5a91d180b8aad441b752",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/libcamera-org/libcamera/tree/v0.8.0/src/libcamera/pipeline",
-        "drop_when": "The upstream CAMSS pipeline negotiates and streams SM8750 TFE PIX NV12 buffers from the two sensors, with independent stop and reopen."
+        "drop_when": "The upstream CAMSS pipeline negotiates native and hardware-scaled SM8750 TFE PIX NV12 from both sensors, with independent stop and reopen."
       }
     },
     {
@@ -46,6 +46,60 @@
         "status": "downstream",
         "url": "https://github.com/libcamera-org/libcamera/blob/v0.8.0/src/meson.build",
         "drop_when": "Incompatible libcamera ABIs can install and find their own IPA modules, proxies and bundled camera data without replacing one another."
+      }
+    },
+    {
+      "file": "0006-gstreamer-capture-timestamps.patch",
+      "sha256": "87483a9c424eb4741857562eb8c0e74deff1c10b37447965d3d084d39353c488",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/libcamera-org/libcamera/blob/df8e348d64b4932a0676256ed24f0da3ee9438bc/src/gstreamer/gstlibcamerasrc.cpp",
+        "drop_when": "The packaged GStreamer source keeps valid capture timing when SensorTimestamp is absent and does not produce unsigned timestamp underflow."
+      }
+    },
+    {
+      "file": "0007-camss-frame-interval.patch",
+      "sha256": "6f333e5c414ecc5c6769a3ad7936bd57bf4714bf110fe99c00953783df14ba7e",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/libcamera-org/libcamera/tree/v0.8.0/src/libcamera/pipeline",
+        "drop_when": "The CAMSS PIX pipeline reports the configured sensor's frame duration limits and applies the requested interval before streaming."
+      }
+    },
+    {
+      "file": "0008-gstreamer-frame-interval.patch",
+      "sha256": "4139303940e2c3635160af087f6ffbe8a0bdf9809f079a568b73dfc3cb108639",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/libcamera-org/libcamera/blob/df8e348d64b4932a0676256ed24f0da3ee9438bc/src/gstreamer/gstlibcamerasrc.cpp",
+        "drop_when": "The GStreamer source negotiates a common frame interval from the configured camera's timing and every downstream stream."
+      }
+    },
+    {
+      "file": "0009-meson-avoid-gcc-16-1-speculative-bounds-errors.patch",
+      "sha256": "1df1576d161439e535972223da9bb55a55a1787ce392227b93d580d0e06e694a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://gcc.gnu.org/g:b6274f4ec32dc4a8855459384ac899316e7a34f2",
+        "drop_when": "All package build roots use GCC and libstdc++ with the PR 122197 fix or a different compiler."
+      }
+    },
+    {
+      "file": "0010-cam-start-sessions-before-queueing.patch",
+      "sha256": "292016cb4eb548bcc48c7dcff6029b0929ae17ce046829866b61ae59acdb3274",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/libcamera-org/libcamera/blob/v0.8.0/src/apps/cam/main.cpp",
+        "drop_when": "The cam tool can start multiple sessions without running out of queued buffers while the application starts the other cameras."
+      }
+    },
+    {
+      "file": "0011-camss-split-pix-streamon.patch",
+      "sha256": "816057b5fe3766851cb357ca536fffe2af7b5915ace284604ee78ee50808309d",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/libcamera-org/libcamera/blob/v0.8.0/src/libcamera/camera.cpp",
+        "drop_when": "The CAMSS PIX handler can start another sensor without blocking buffer completion for cameras already running."
       }
     }
   ]

@@ -13,6 +13,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parents[2]
 BOOT_SPACE_HOOK = Path(__file__).with_name('85-piano-boot-space.install')
 BOOT_HISTORY_HOOK = Path(__file__).with_name('95-piano-boot-history.install')
+PACMAN_BOOT_CONFIG_PKGREL = '3'
 PACMAN_REPOSITORIES = ('sunuefi', 'sunuefi-steamos')
 PUBLIC_REPOSITORY_URL = 'https://sunuefi-repo.okassets.uk'
 
@@ -73,7 +74,12 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
         'usr/lib/kernel/devicetree': 'piano/board.dtb\n',
         'usr/lib/kernel/cmdline': ' '.join(dict.fromkeys(
             ['root=LABEL=PIANOROOT', 'rw', *arguments])) + '\n',
+        # A nofail mount can finish after local-fs.target. Order the updater
+        # after any scheduled ESP mount without pulling in a missing mount.
+        'usr/lib/systemd/system/systemd-boot-update.service.d/20-piano-esp.conf': (
+            '[Unit]\nAfter=efi.mount boot.mount boot-efi.mount\n'),
         f'usr/lib/kernel/install.d/{BOOT_SPACE_HOOK.name}': BOOT_SPACE_HOOK.read_text(),
+        f'usr/lib/kernel/install.d/{BOOT_HISTORY_HOOK.name}': BOOT_HISTORY_HOOK.read_text(),
         'usr/lib/kernel/install.d/89-piano-loaderentry-remove.install': (
             '#!/bin/sh\nset -eu\n'
             'case "$1:$2" in remove:*-piano-*) ;; *) exit 0 ;; esac\n'
@@ -99,7 +105,7 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
     # retaining the distro's unmodified mkinitcpio and systemd plugins.
     if plan['format'] == 'debian':
         dependencies = ('systemd (>= 258), systemd-boot, systemd-boot-efi, '
-                        'systemd-ukify, initramfs-tools')
+                        'systemd-ukify, initramfs-tools, python3')
         install['usr/share/initramfs-tools/hooks/piano'] = (
             '#!/bin/sh\nset -eu\n'
             'case "${1:-}" in prereqs) exit 0 ;; esac\n'
@@ -124,18 +130,9 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             'Signed-By: /usr/share/keyrings/sunuefi-archive-keyring.gpg\n')
     else:
         dependencies = "'systemd>=258' systemd-ukify mkinitcpio python"
-        install[f'usr/lib/kernel/install.d/{BOOT_HISTORY_HOOK.name}'] = BOOT_HISTORY_HOOK.read_text()
-        install['usr/lib/systemd/system/systemd-boot-update.service.d/20-piano-esp.conf'] = (
-            '[Unit]\nAfter=boot-efi.mount\n')
         install['etc/kernel/install.conf'] += 'initrd_generator=mkinitcpio\n'
         install['etc/mkinitcpio.conf.d/zz-piano.conf'] = (
-            "MODULES+=(arm_smmu ufs_qcom phy_qcom_qmp_ufs pinctrl_sm8750 'hid_nanosic_wn8030?')\n"
-            'for piano_dsp in adsp adsp_dtb cdsp cdsp_dtb; do\n'
-            ' for image in /usr/lib/firmware/$piano_dsp.mdt /usr/lib/firmware/"$piano_dsp".b[0-9][0-9]; do\n'
-            '  [[ ! -f "$image" ]] || FILES+=("$image")\n'
-            ' done\n'
-            'done\n'
-            'unset piano_dsp image\n'
+            'MODULES+=(arm_smmu ufs_qcom phy_qcom_qmp_ufs pinctrl_sm8750 \'hid_nanosic_wn8030?\')\n'
             '# Valve recovery hooks expect Frame storage, firmware, and ADB.\n'
             'piano_hooks=()\n'
             'for piano_hook in "${HOOKS[@]}"; do\n'
@@ -176,14 +173,13 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             '  usr/lib/modules/*/vmlinuz|usr/lib/modules/*/dtb/*|usr/lib/modules/*/extramodules/*)\n'
             '   version="${target#usr/lib/modules/}"\n'
             '   version="${version%%/*}"\n'
-            '   if [[ "$version" == *-piano-* && -f "/usr/lib/modules/$version/vmlinuz" ]]; then versions["$version"]=1; fi ;;\n'
+            '   if [[ -f "/usr/lib/modules/$version/vmlinuz" ]]; then versions["$version"]=1; fi ;;\n'
             '  *) rebuild=1 ;;\n'
             ' esac\n'
             'done\n'
             'if (( rebuild )); then\n'
             ' for image in /usr/lib/modules/*/vmlinuz; do\n'
-            '  version="${image#/usr/lib/modules/}"; version="${version%/vmlinuz}"\n'
-            '  if [[ "$version" == *-piano-* ]]; then versions["$version"]=1; fi\n'
+            '  version="${image#/usr/lib/modules/}"; version="${version%/vmlinuz}"; versions["$version"]=1\n'
             ' done\n'
             'fi\n'
             'if [[ "${SUNUEFI_OFFLINE_ROOTFS:-0}" == 1 ]]; then\n'
@@ -192,16 +188,9 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
             ' exit 0\n'
             'fi\n'
             '(( ${#versions[@]} )) || exit 0\n'
-            'if ! boot_root=$(bootctl --print-boot-path) || [[ "$boot_root" != /boot/efi ]] ||\n'
-            '   [[ "$(findmnt --mountpoint "$boot_root" -nro LABEL,FSTYPE)" != "SUNUEFI_ESP vfat" ]]; then\n'
-            ' echo "Mount the SunUEFI EFI boot partition at /boot/efi before changing a Piano kernel." >&2\n'
+            'if ! boot_root=$(bootctl --print-boot-path) || ! mountpoint -q "$boot_root"; then\n'
+            ' echo "Mount the EFI boot partition before updating or removing a kernel." >&2\n'
             ' exit 1\n'
-            'fi\n'
-            'if [[ "$action" == remove ]]; then\n'
-            ' running=$(uname -r)\n'
-            ' if [[ -v versions[$running] ]]; then\n'
-            '  echo "Reboot into another kernel before removing $running." >&2; exit 1\n'
-            ' fi\n'
             'fi\n'
             'for version in "${!versions[@]}"; do\n'
             ' if [[ "$action" == add ]]; then\n'
@@ -325,10 +314,9 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                 recipe = work / ('recipe-' + package_name)
                 recipe.mkdir()
                 shutil.copy2(archive_source, recipe / 'payload.tar')
-                pkgrel = '2' if package_name == 'piano-boot-config' else '1'
+                pkgrel = PACMAN_BOOT_CONFIG_PKGREL if package_name == 'piano-boot-config' else '1'
                 (recipe / 'PKGBUILD').write_text(
                     f'pkgname={package_name}\npkgver={version}\npkgrel={pkgrel}\narch=(any)\n'
-                    'options=(!debug !strip)\n'
                     f'pkgdesc="{description}"\nlicense=(GPL-2.0-only)\n'
                     f'depends=({depends})\nsource=(payload.tar)\n'
                     + ('backup=(' + ' '.join(path.relative_to(payload).as_posix()
@@ -337,7 +325,7 @@ def add_packages(plan, output, manifest, digest, *, image_modules=()):
                        path.relative_to(payload).parts[0] == 'etc') + ')\n'
                        if package_name == 'piano-boot-config' else '') +
                     f'sha256sums=({digest(recipe / "payload.tar")})\n'
-                    'package() { bsdtar -xf "$srcdir/payload.tar" -C "$pkgdir"; }\n')
+                    'package() { bsdtar --no-same-owner -xf "$srcdir/payload.tar" -C "$pkgdir"; }\n')
                 env.update(PKGDEST=str(output), PKGEXT='.pkg.tar.zst', PACKAGER='Project SunUEFI <slwyts@tuta.io>')
                 command = ['makepkg', '--noconfirm', '--nodeps']
                 if os.geteuid() == 0:

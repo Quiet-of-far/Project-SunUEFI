@@ -30,6 +30,59 @@
 
 首次启动会把根文件系统扩展到分区的全部容量，比以后的启动慢。看到桌面后用用户名 `piano`、密码 `piano123456` 登录，桌面默认自动登录。锁屏解锁和 `sudo` 用同一个密码，可以在系统设置里改，或者运行 `passwd`。
 
+## 软件源与更新
+
+已经配置 SunUEFI 软件源的镜像，可以直接用包管理器更新。Debian 运行 `sudo apt update && sudo apt upgrade`，Arch 系（Nyarch、Arch Denial 和 SteamOS）运行 `sudo pacman -Syu`。更新内核前可用 `sudo bootctl --print-esp-path` 确认启动分区已挂载；重启失败时可在 systemd-boot 菜单选旧内核。
+
+较早的镜像可以让包管理器接管键盘套和触屏固件，之后随系统更新。Debian 用
+`sudo apt install piano-firmware-keyboard piano-firmware-touch`，Arch 系用
+`sudo pacman -Syu sunuefi/piano-firmware-keyboard sunuefi/piano-firmware-touch`。
+如果替换过原装固件，先按[设备固件说明](../../linux/bsp/README.md#设备固件包)保留自己的版本。
+
+### 手动添加 APT 软件源
+
+该源面向 Debian **sid ARM64**，不要添加到 Debian stable。下载[归档签名公钥](https://sunuefi-repo.okassets.uk/keys/sunuefi-archive-keyring.gpg)，运行 `gpg --show-keys --fingerprint sunuefi-archive-keyring.gpg`，核对主密钥指纹为 `1B89 034B 2C88 8929 63C0 C1CA D7D5 F9A7 080E 6560`。
+
+```sh
+sudo install -m 0644 sunuefi-archive-keyring.gpg /usr/share/keyrings/sunuefi-archive-keyring.gpg
+sudoedit /etc/apt/sources.list.d/sunuefi.sources
+```
+
+在 `sunuefi.sources` 里填入：
+
+```text
+Types: deb
+URIs: https://sunuefi-repo.okassets.uk/apt
+Suites: sid
+Components: main
+Architectures: arm64
+Signed-By: /usr/share/keyrings/sunuefi-archive-keyring.gpg
+```
+
+### 手动添加 pacman 软件源
+
+下载并核对同一份签名公钥后，将它加入 pacman 的信任库：
+
+```sh
+sudo pacman-key --add sunuefi-archive-keyring.gpg
+sudo pacman-key --lsign-key 1B89034B2C88892963C0C1CAD7D5F9A7080E6560
+sudoedit /etc/pacman.conf
+```
+
+Nyarch 和 Arch Denial 只添加 `[sunuefi]`；SteamOS 添加下面两个仓库，保持顺序。把它们放在发行版原有仓库之前，保留原有仓库和签名设置。
+
+```ini
+[sunuefi-steamos]
+SigLevel = Required TrustedOnly
+Server = https://sunuefi-repo.okassets.uk/pacman/$repo/os/$arch
+
+[sunuefi]
+SigLevel = Required TrustedOnly
+Server = https://sunuefi-repo.okassets.uk/pacman/$repo/os/$arch
+```
+
+保存后运行 `sudo pacman -Syu`。`sunuefi-steamos` 提供按 Valve 依赖构建的包，只用于 SteamOS。
+
 ## 充电记录
 
 `piano-charge-monitor.service` 默认关闭。需要观察充电时，在终端运行：

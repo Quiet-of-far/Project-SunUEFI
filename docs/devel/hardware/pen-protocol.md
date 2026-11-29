@@ -6,11 +6,22 @@
 
 ## 内核输入与许可边界
 
+笔尖位置来自触屏的 SPI 控制器，蓝牙只提供压感和按键。触屏控制器重绑时，
+[GPI DMA 驱动](../../../patches/linux/7.3/0447-LOCAL-dmaengine-qcom-gpi-clear-config-on-release.patch)
+在释放通道时清除旧配置，避免下一次传输访问已释放的内存，导致触屏和笔尖失去响应。
+
 `hid-xiaomi` 将两个型号的 15 字节 Report5 首个小端 16 位字上报为标准
 `ABS_PRESSURE`，范围分别为 M80p 的 0..8191 和 P81c 的 0..16383；Report2 的
 两个笔按钮也有标准事件。其余压力字、Report6 姿态和原始矩阵中的 pressure
 不补作笔输入。压力节点没有 X/Y 或 `BTN_TOOL_PEN`，因此不冒充独立数位板；
 原始 hidraw 保持不变。
+
+[BlueZ 5.88 修复](../../../patches/bluez/5.88/series.json)在型号还未缓存时，
+从标准蓝牙设备信息服务读取 PnP ID，再创建 HID 设备。否则内核会把笔当作
+通用键盘，笔尖压力可能被读成小键盘 `+`。未提供型号或读取失败的设备仍走
+通用 HID 路径。Debian 沿用原生 `bluez` 包名、配置和配对目录。
+Nyarch 和 Arch Denial 用 `bluez-sunuefi` 交付同一修复，避免共用 pacman 源
+覆盖 SteamOS 的 Valve 包；已有系统的换包方法见[触控笔使用说明](../../user/known-issues.md#触控笔)。
 
 `nt36532e` 新增独立整数 C 实现：校验 type29 的两层校验和、四组 480 点矩阵
 和手指 quarter 边界。每个扫描组独立减去本组中位数，选择局部五电极正信号
@@ -96,7 +107,7 @@ KDE 数位板页已显示内屏映射、两个笔身按钮和压力曲线；KWin
 非虚拟 tablet-tool，压力曲线修改与恢复均可读回。板面没有独立快捷键，
 因此不创建 tablet-pad。按钮动作与曲线对实际书写的影响还缺物理操作检查。
 `./build.sh libwacom` 生成标准 Debian／pacman 包，四个产品的 rootfs 构建均安装该包。
-SteamOS 的 2.18 基础包升级为同一份 2.20 源码，保留 `libwacom.so.9`，不另存旧版本补丁。
+SteamOS 和 Arch 使用同一份 2.20 源码。打包时用 pacman 的版本规则避免降级，并核对新版保留现有 `libwacom.so.9` 的导出符号。
 这些修改仍是下游补丁，尚未进入 libwacom 上游。
 
 现有 [`piano-pen-decoder.cpp`](../../../linux/userspace/pen/piano-pen-decoder.cpp)
@@ -201,7 +212,7 @@ v2方法 `+0x30=0x26dec` 是另一条路径：HAL `0x26804..0x26834` 以cmd2/arg
 
 ## 笔的磁吸检测、供电与连接恢复
 
-默认内核的[平台补丁](../../../patches/linux/7.3/0001-platform.patch)驱动 SC96231 发射器；[设备树覆盖](../../../linux/dts/piano-pen-charger.dtso)将 QUP2 SE5 转换为主线 I²C，总线地址为 `0x38`。不再保留两个同时占用 Hall GPIO 的驱动：充电驱动接管同一个 `Xiaomi Piano Pen Dock`，上报标准 `SW_PEN_INSERTED`。
+默认内核的[平台补丁](../../../patches/linux/7.3/0309-LOCAL-power-supply-sc96231-piano.patch)驱动 SC96231 发射器；[设备树覆盖](../../../linux/dts/piano-pen-charger.dtso)将 QUP2 SE5 转换为主线 I²C，总线地址为 `0x38`。充电驱动读取两路 Hall GPIO，并通过 `Xiaomi Piano Pen Dock` 上报标准 `SW_PEN_INSERTED`。
 
 实现依据是同机 HyperOS 4 的最终 DTB、`sc96231_tx.ko`／`mca_wireless_revchg.ko` 的反汇编，以及一次原厂启停的函数参数采集。原厂的独立笔供电通过 ADSP HBOOST 完成：属性 `0x2010` 选择源 1，按 5.0、5.5、6.0、6.5 V 升压，间隔 20 ms；`0x200f` 的客户端 2 控制启停。该电源以标准 regulator 提供给 SC96231，不改 USB VBUS。 Piano 路径使 GPIO14 高电平启用，不能单凭旧节点的 `reverse-txon-low` 属性推断极性。
 
@@ -215,7 +226,7 @@ v2方法 `+0x30=0x26dec` 是另一条路径：HAL `0x26804..0x26834` 以cmd2/arg
 
 芯片命令 `0x0100` 的 `0x80000`／`0x40000` 控制发射启停；中断来自 `0x0108`，写入 `0x010c` 清除。电量来自 `0x01d0`，低七位为百分比、高位为充满；蓝牙地址来自 `0x01de..0x01e3`，字节序与原厂上报一致。驱动不下载或更新芯片 MTP 固件。
 
-磁吸开关只表示笔已就位。发射器启动后等 `PING` 最多 20 秒，收到后等接收端确认 `GET_RX` 最多 100 秒；只有确认后才报告正在充电。异物检测（FOD）、停止传输（EPT）、通信超时或取下笔都会停止发射。明确充满或持续 180 秒报告 100% 后也会停止。升压电源未成功关闭时，保持发射器禁用并重试关闭，再允许开始下一轮。
+磁吸开关只表示笔已就位。发射器启动后等 `PING` 最多 20 秒，收到后等接收端确认 `GET_RX` 最多 100 秒；只有确认后才报告正在充电。异物检测（FOD）、停止传输（EPT）、通信超时或取下笔都会停止发射。明确充满或持续 180 秒报告 100% 后也会停止。升压电源未成功关闭时，保持发射器禁用并重试关闭，再允许开始下一轮。系统挂起前结束未完成的协商，恢复后按磁吸状态重新开始；无法关闭升压时拒绝本次挂起。
 
 设备自动绑定驱动，标准节点为 `/sys/class/power_supply/sc96231-pen`，作用域为外设；没有有效报告时返回未知或 `ENODATA`。SteamOS 实机从识别到接收端、确认传输到报告 `Full`，升压电源的使用计数随即归零。要确认低电量下的实际充电，用笔把电量降下来再吸回，记录电量上升；仅看到充电状态不能替代这个检查。
 
@@ -227,7 +238,7 @@ v2方法 `+0x30=0x26dec` 是另一条路径：HAL `0x26804..0x26834` 以cmd2/arg
 
 悬停位置来自屏幕矩阵，笔尖压力来自 BLE HID Report5；因此悬停可用不代表点击通道已经准备好。压力设备现在通过 inotify 创建事件立即接入，不再等待一秒扫描周期；BlueZ 控制服务就绪后也会立即唤起初始化，不再固定等待两秒重试。记录第一份压力报告和无线参数设置的单调时钟，用于区分设备连接、初始化及点按的延迟，不伪造压力或提前发送点击。屏幕状态从内部 DRM 连接器读取，并同步原厂 `0x61` 命令；不再固定向笔报告屏幕常亮。若在同一 BLE 连接中重启助手、笔返回未分配的 `0xff` ID，则重新建立该笔连接再初始化，不使用该 ID 配置无线通道。
 
-`0042-input-nvt-defer-pen-mode-while-asleep.patch` 在面板休眠时保存请求的笔扫描模式，随固件恢复应用。触控服务启动不再强制解绑／重绑内核设备，面板复位和固件恢复统一由内核 panel follower 处理。
+内核触控驱动在面板休眠时保存请求的笔扫描模式，随固件恢复应用。触控服务启动不再强制解绑／重绑内核设备，面板复位和固件恢复统一由内核 panel follower 处理。
 
 ## 公开解析模块
 
@@ -309,7 +320,7 @@ Linux之前显示144Hz、hand180、pen240。两边笔扫描率相同；这一次
 
 当前590内核配置使用 `CONFIG_CMDLINE_FORCE=y`，因此只给ESP的boot header追加video参数不会生效；Mutter默认又选择DRM preferred模式。冷启动草案只交换Piano面板模式表的144／120顺序，使120成为preferred，并保留全部模式。当时的草案用于此项对照；2026-10-10 已将 120 Hz 纳入默认内核，保留其他模式；构建来源在 `build/panel-cold120-candidate/`。原厂触控portrait尺寸2136×3200与Linux原生显示模式3200×2136不同，不能用错video参数。
 
-触控面板监听生命周期修复位于[输入补丁](../../../patches/linux/7.3/0003-input-wireless.patch)，纳入默认内核源码准备流程。它只修注销与释放顺序，不启用笔接口或改变刷新率。
+触控面板监听生命周期修复位于[输入补丁](../../../patches/linux/7.3/0232-EXTERNAL-input-novatek-nt36532e.patch)，纳入默认内核源码准备流程。它只修注销与释放顺序，不启用笔接口或改变刷新率。
 
 
 ## 标准桌面输入已接通
@@ -391,7 +402,7 @@ Linux之前显示144Hz、hand180、pen240。两边笔扫描率相同；这一次
 
 ### 平板上的检查
 
-1. 运行 `sudo libinput debug-events --show-keycodes`，在笔身上滑、下滑：笔的键盘设备应显示 `KEY_PAGEUP`／`KEY_PAGEDOWN`。如果显示 `KEY_KP9`、`KEY_KP3`，或双击时出现 `KEY_KPENTER`，说明运行的内核还没有 `0025` 补丁。
+1. 运行 `sudo libinput debug-events --show-keycodes`，在笔身上滑、下滑：笔的键盘设备应显示 `KEY_PAGEUP`／`KEY_PAGEDOWN`。如果显示 `KEY_KP9`、`KEY_KP3`，或双击时出现 `KEY_KPENTER`，说明运行的内核还没有[笔身手势补丁](../../../patches/linux/7.3/0350-LOCAL-hid-xiaomi-p81c-body-gestures.patch)。
 2. 笔悬停在屏幕上方双击笔身，`libinput debug-events` 在 `Piano Focus Pen Pro` 上显示 `TABLET_TOOL_BUTTON` 的 `BTN_STYLUS2` 按下和松开；`sudo evtest` 选择同一设备可看到 `BTN_STYLUS2` 1 和 0。笔远离屏幕时双击不应有任何输出。
 3. 需要原始数据时，按 VID/PID `0022:5081` 找到 hidraw 节点，只打印 Report2：
 

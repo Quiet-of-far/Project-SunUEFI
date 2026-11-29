@@ -1,5 +1,6 @@
 {
   "schema_version": 1,
+  "tools_version": "0.1.0",
   "desktop": {
     "libfprint": {
       "url": "https://gitlab.freedesktop.org/libfprint/libfprint.git",
@@ -7,6 +8,19 @@
       "version": "1.94.100",
       "patch_series": "patches/libfprint/1.94.100/series.json"
     }
+  },
+  "debian": {
+    "recipe_source_version": "1:1.94.10-1",
+    "package_revision": "sunuefi3-1",
+    "file_transfer_version": "1:1.94.100+sunuefi3-1~"
+  },
+  "arch": {
+    "recipe": "https://gitlab.archlinux.org/archlinux/packaging/packages/libfprint/-/blob/4754ff229c0e4cb566f33e99e962d702bfc52970/PKGBUILD",
+    "package_release": "2.1"
+  },
+  "steamos": {
+    "openssl_abi": 3,
+    "fprintd_package_release": "1.2"
   },
   "protocol_reference": {
     "url": "https://github.com/qualcomm/minkipc.git",

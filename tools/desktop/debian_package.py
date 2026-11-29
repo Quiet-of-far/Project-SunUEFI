@@ -27,6 +27,7 @@ ABI_PACKAGES = ('libc6', 'libglib2.0-0t64', 'libsystemd0', 'libgtk-4-1',
 # Bump when source preparation or compilation changes, not APT verification.
 BUILD_RECIPE_VERSION = 1
 BUILD_COMMAND = ['dpkg-buildpackage', '-b', '-us', '-uc']
+BUILD_ARCH_COMMAND = ['dpkg-buildpackage', '-B', '-us', '-uc']
 BUILD_PROFILES = 'nocheck'
 BUILD_RECIPE = 'original Debian rules and control; standard quilt/debhelper'
 BUILD_ARCHIVE = 'SUNUEFI_DEBIAN_BUILD_ARCHIVE'
@@ -204,7 +205,8 @@ def prepare_build_indexes(rootfs, execute, *, refresh=True):
 
 def dependency_download_resets(output):
     """Return failed archive names only if every error is an HTTPS reset."""
-    summaries = {'E: Some files failed to download', 'E: Failed to process build dependencies'}
+    summaries = {'E: Some files failed to download', 'E: Failed to process build dependencies',
+                 'E: Unable to fetch some archives, maybe run apt update or try with --fix-missing?'}
     errors = [line for line in output.splitlines() if line.startswith('E:') and line not in summaries]
     archives = set()
     for line in errors:
@@ -217,7 +219,7 @@ def dependency_download_resets(output):
     return archives
 
 
-def install_build_dependencies(rootfs, package, version, log):
+def install_apt_dependencies(rootfs, operation, log):
     # APT can reuse cached files based on size. Keep the cache private to
     # this verified acquisition and its single offline installation.
     cache = rootfs / 'var/cache/apt'
@@ -225,8 +227,7 @@ def install_build_dependencies(rootfs, package, version, log):
         archives = Path(directory)
         archives.chmod(0o755)
         args = ['apt-get', '-o', 'Dir::Cache::archives=' + inside(rootfs, archives),
-                'build-dep', '-y', '--no-install-recommends', '--no-fix-missing',
-                '--build-profiles=' + BUILD_PROFILES, package + '=' + version]
+                *operation, '-y', '--no-install-recommends', '--no-fix-missing']
         download = [*args, '--download-only']
         # APT can report a reset after the final TLS record as a permanent error.
         failure = None
@@ -255,6 +256,11 @@ def install_build_dependencies(rootfs, package, version, log):
         chroot(rootfs, [*args, '--no-download'], stdout=log, stderr=subprocess.STDOUT)
 
 
+def install_build_dependencies(rootfs, package, version, log, *, architecture_only=False):
+    install_apt_dependencies(rootfs, ['build-dep', *(['--arch-only'] if architecture_only else []),
+                                      '--build-profiles=' + BUILD_PROFILES, package + '=' + version], log)
+
+
 def source_identity(row):
     source = row.get('Source', row['Package'])
     match = re.fullmatch(r'(\S+)(?: \(([^)]+)\))?', source)
@@ -266,14 +272,17 @@ def source_identity(row):
 def local_package_spec(name, installed, official, *, package_output=None):
     source, version = source_identity(official)
     if name == 'libgbm1':
+        from build import mesa
+
         folder = ROOT / 'build/mesa'
         record = json.loads((folder / 'SOURCE.json').read_text())
-        config = ROOT / 'config/mesa.json'
-        policy = json.loads(config.read_text())
-        if (record.get('producer_sha256') != sha(ROOT / 'tools/build/mesa.py') or
-                record.get('config_sha256') != sha(config) or
-                record.get('official_source') != policy['source'] or record.get('patches') != [] or
-                record.get('source', {}).get('version') != policy['debian']['recipe_source_version']):
+        policy = mesa.policy()
+        proof = mesa.patch_proof()
+        if (record.get('producer_sha256') != sha(mesa.__file__) or
+                record.get('config_sha256') != sha(mesa.CONFIG) or
+                record.get('official_source') != policy['source'] or record.get('patches') != proof or
+                record.get('source_patch_series') != mesa.quilt_series(proof) or
+                not mesa.packaging_matches(record.get('source', {}))):
             raise ValueError('Local Mesa provenance does not match the selected Mesa builder')
         upstream = policy['source']
         if (upstream.get('repository') != 'https://gitlab.freedesktop.org/mesa/mesa.git' or
@@ -283,7 +292,6 @@ def local_package_spec(name, installed, official, *, package_output=None):
         local_version = policy['debian']['package_version']
         if source != 'mesa':
             raise ValueError('The signed libgbm1 source is not Mesa')
-        patches = []
     elif name == PIPEWIRE_ABI_PACKAGE:
         from desktop import build_pipewire_packages as builder
 
@@ -311,6 +319,8 @@ def local_package_spec(name, installed, official, *, package_output=None):
             installed['source_version'], installed['architecture']) != (
                 local_version, source, installed['version'], 'arm64'):
         raise ValueError('Installed package is not the declared local revision: ' + name)
+    if name == 'libgbm1':
+        return folder, proof
     proof = []
     for path, digest in patches:
         if sha(path) != digest:
@@ -352,7 +362,6 @@ def verify_local_package(rootfs, name, installed, official, sources, *, package_
     folder, patches = local_package_spec(name, installed, official, package_output=package_output)
     record = json.loads((folder / 'SOURCE.json').read_text())
     source, version = source_identity(official)
-    expected = checksum_rows(sources)
     origin = record.get('source', {})
     archives = [*origin.get('archives', []), *([origin['dsc']] if 'dsc' in origin else [])]
     checksums = {row['file']: {'sha256': row['sha256'], 'size': row['size']} for row in archives}
@@ -360,7 +369,7 @@ def verify_local_package(rootfs, name, installed, official, sources, *, package_
             record.get('patches') != patches or
             (folder / '.incomplete').exists()):
         raise ValueError('Local package provenance differs from the signed source or current patches: ' + name)
-    if (checksums != expected or
+    if name != 'libgbm1' and (checksums != checksum_rows(sources) or
             (origin.get('package'), origin.get('version'), origin.get('suite')) != (source, version, 'sid')):
         raise ValueError('Local desktop package differs from the signed sid source: ' + name)
     package = record.get('packages', {}).get(name, {})
@@ -458,14 +467,15 @@ def same_target(before, after):
     return True
 
 
-def target_identity(rootfs, package, *, package_output=None):
+def target_identity(rootfs, package, *, package_output=None, extra_abi=()):
     rootfs = Path(rootfs).resolve()
     release = dict(line.split('=', 1) for line in (rootfs / 'etc/os-release').read_text().splitlines() if '=' in line)
     if release.get('ID', '').strip('"') != 'debian':
         raise ValueError('The target must be Debian; sid identifies itself as forky in os-release')
     if capture(['chroot', rootfs, 'dpkg', '--print-architecture']) != 'arm64':
         raise ValueError('The target must use ARM64 Debian packages')
-    rows, _ = signed_records(rootfs, 'Packages', (package, *ABI_PACKAGES))
+    abi_packages = (*ABI_PACKAGES, *extra_abi)
+    rows, _ = signed_records(rootfs, 'Packages', (package, *abi_packages))
     installed = {}
     text = capture(['chroot', rootfs, 'dpkg-query', '-W',
                     '-f=${Package}\t${db:Status-Status}\t${Version}\t${source:Package}\t${source:Version}\t${Architecture}\n'])
@@ -476,7 +486,7 @@ def target_identity(rootfs, package, *, package_output=None):
                                'architecture': architecture}
     policies = {}
     text = capture(['chroot', rootfs, 'env', 'LC_ALL=C', 'apt-cache', '-oDir::State::status=/dev/null',
-                    'policy', package, *ABI_PACKAGES])
+                    'policy', package, *abi_packages])
     name = None
     for line in text.splitlines():
         if line and not line[0].isspace() and line.endswith(':'):
@@ -500,7 +510,7 @@ def target_identity(rootfs, package, *, package_output=None):
                 'source_version': source_version, 'sha256': row['SHA256']}
 
     binary = select(package)
-    abi = {name: select(name) for name in ABI_PACKAGES}
+    abi = {name: select(name) for name in abi_packages}
     local = {name: row for name, row in {package: binary, **abi}.items()
              if name in installed and installed[name]['version'] != row['version']}
     source_names = {binary['source'], *(row['source'] for row in local.values())}
@@ -589,7 +599,7 @@ def recipe_inputs(inputs):
 def build_dependency_records(archives):
     if not archives:
         return {}
-    from build.overlay_packages import debian_identity
+    from package.archive import debian_identity
 
     dependencies = {}
     for archive in archives:
@@ -602,19 +612,19 @@ def build_dependency_records(archives):
 
 
 @contextmanager
-def build_root(sysroot, output, builder_root, *, local_dependencies):
+def build_root(sysroot, output, builder_root=None, *, overlay=False):
     rootfs = Path(builder_root).resolve() if builder_root else output / 'builder/rootfs'
     if builder_root and (not rootfs.is_relative_to(ROOT / 'build') or output.is_relative_to(rootfs) or
                          rootfs.is_relative_to(output)):
         raise ValueError('Use an isolated project builder, not a product rootfs')
-    if not local_dependencies:
+    if not overlay:
         if not rootfs.exists():
             rootfs.parent.mkdir(parents=True, exist_ok=True)
             run(['cp', '-a', '--reflink=auto', sysroot, rootfs])
         yield rootfs
         return
 
-    # Do not leave an alternate ABI installed in the reusable Debian builder.
+    # Keep build-only packages and alternate ABIs out of the supplied root.
     lower = rootfs if builder_root else sysroot
     with tempfile.TemporaryDirectory(prefix='builder-', dir=output) as directory:
         stage = Path(directory)
@@ -651,17 +661,33 @@ def install_local_build_dependencies(rootfs, guest, archives, expected):
         raise ValueError('Debian build dependencies differ from the selected packages')
 
 
+@contextmanager
+def gcc_environment(rootfs):
+    """Use the target's GCC for Debian recipes requiring its runtime or LTO."""
+    with package_build.environment(rootfs) as settings:
+        settings['PATH'] = settings['PATH'].removeprefix(package_build.GUEST_TOOLS + '/bin:')
+        settings.pop('CCACHE_EXTRAFILES', None)
+        settings.pop('MAKE', None)
+        yield dict(settings, CC='gcc', CXX='g++', CCACHE_COMPILERTYPE='gcc')
+
+
+def package_version_for(target, revision, keep_binary_revision):
+    field = 'version' if keep_binary_revision else 'source_version'
+    return overlay_release.debian_version(target['binary'][field] + '+sunuefi' + str(revision))
+
+
 def reusable(output, target, patches, runtime, inputs, revision, *, build_dependencies=None,
-             validate_packages=None):
+             validate_packages=None, architecture_only=False, keep_binary_revision=False):
     try:
         record = json.loads((output / 'SOURCE.json').read_text())
-        version = overlay_release.debian_version(target['binary']['source_version'] + '+sunuefi' + str(revision))
+        version = package_version_for(target, revision, keep_binary_revision)
         # Schema 2 used this same recipe before recording its version explicitly.
         recipe_version = record.get('build_recipe_version', 1 if record.get('schema_version') == 2 else None)
+        command = BUILD_ARCH_COMMAND if architecture_only else BUILD_COMMAND
         if (record.get('packages_built') is not True or not same_target(record.get('target', {}), target) or
                 record.get('patches') != patches or recipe_inputs(record.get('inputs', {})) != recipe_inputs(inputs) or
                 recipe_version != BUILD_RECIPE_VERSION or record.get('recipe') != BUILD_RECIPE or
-                record.get('build_command') != BUILD_COMMAND or record.get('build_profiles') != BUILD_PROFILES or
+                record.get('build_command') != command or record.get('build_profiles') != BUILD_PROFILES or
                 record.get('build_dependencies', {}) != (build_dependencies or {}) or
                 record.get('package_version') != version or set(record.get('packages', {})) != set(runtime) or
                 record.get('source', {}).get('version') != target['binary']['source_version'] or
@@ -700,7 +726,7 @@ def complete_build(output, record, validate_packages=None):
 def build(output, sysroot, jobs, package, patches, runtime, inputs, revision=1,
           validate=None, validate_runtime=None, builder_root=None, install_dependencies=True,
           binary_package=None, test_build=None, build_dependencies=(), *, build_environment=None,
-          validate_packages=None):
+          validate_packages=None, architecture_only=False, extra_abi=(), keep_binary_revision=False):
     output = Path(output).resolve()
     sysroot = Path(sysroot or builder_root).resolve()
     if (not output.is_relative_to(ROOT / 'build') or not sysroot.is_relative_to(ROOT / 'build') or
@@ -708,14 +734,17 @@ def build(output, sysroot, jobs, package, patches, runtime, inputs, revision=1,
         raise ValueError('Use separate project build directories and at least one build job')
     if os.geteuid():
         raise ValueError('Use root for an isolated ARM64 Debian package build')
+    if architecture_only and 'all' in runtime.values():
+        raise ValueError('An architecture-only build cannot produce Architecture: all packages')
     binary_package = binary_package or package
     build_dependencies = tuple(build_dependencies)
-    target = target_identity(sysroot, binary_package, package_output=output)
+    target = target_identity(sysroot, binary_package, package_output=output, extra_abi=extra_abi)
     patch_proof = [{'path': path.relative_to(ROOT).as_posix(), 'sha256': sha(path)} for path in patches]
     inputs = input_records([Path(__file__), Path(package_build.__file__), *inputs])
     dependency_records = build_dependency_records(build_dependencies)
     if cached := reusable(output, target, patch_proof, runtime, inputs, revision,
-                          build_dependencies=dependency_records, validate_packages=validate_packages):
+                          build_dependencies=dependency_records, validate_packages=validate_packages,
+                          architecture_only=architecture_only, keep_binary_revision=keep_binary_revision):
         return cached
     if target.get('installed_local'):
         raise ValueError('Desktop cache does not match; rebuild from a clean signed sid target '
@@ -726,15 +755,16 @@ def build(output, sysroot, jobs, package, patches, runtime, inputs, revision=1,
     source_package = target['binary']['source']
     if source_package != package:
         raise ValueError('Unexpected Debian source package for ' + package)
-    package_version = overlay_release.debian_version(version + '+sunuefi' + str(revision))
+    package_version = package_version_for(target, revision, keep_binary_revision)
+    command = BUILD_ARCH_COMMAND if architecture_only else BUILD_COMMAND
     recipe = {'target': target, 'patches': patch_proof, 'inputs': recipe_inputs(inputs),
               'package_version': package_version,
               'build_recipe_version': BUILD_RECIPE_VERSION,
-              'build_command': BUILD_COMMAND, 'build_profiles': BUILD_PROFILES}
+              'build_command': command, 'build_profiles': BUILD_PROFILES}
     if dependency_records:
         recipe['build_dependencies'] = dependency_records
     identity = hashlib.sha256(json.dumps(recipe, sort_keys=True).encode()).hexdigest()[:16]
-    with build_root(sysroot, output, builder_root, local_dependencies=bool(dependency_records)) as rootfs, \
+    with build_root(sysroot, output, builder_root, overlay=bool(dependency_records)) as rootfs, \
             devices(rootfs), (output / 'build.log').open('a') as log:
         work = rootfs / 'build' / package / identity
         cache, source = rootfs / 'build' / package / 'cache', work / 'source'
@@ -752,13 +782,13 @@ def build(output, sysroot, jobs, package, patches, runtime, inputs, revision=1,
         # Reuse the target's deb-src configuration rather than adding duplicates.
         prepare_build_indexes(rootfs, guest, refresh=install_dependencies)
         if install_dependencies:
-            builder_target = target_identity(rootfs, binary_package)
+            builder_target = target_identity(rootfs, binary_package, extra_abi=extra_abi)
             if not same_target(builder_target, target) or builder_target.get('installed_local'):
                 raise ValueError('The builder and target sid indexes differ; refresh the target APT indexes')
             guest(['apt-get', 'install', '-y', '--no-install-recommends', 'dpkg-dev', 'build-essential', 'ccache'])
-            install_build_dependencies(rootfs, package, version, log)
+            install_build_dependencies(rootfs, package, version, log, architecture_only=architecture_only)
         else:
-            builder_target = target_identity(rootfs, binary_package)
+            builder_target = target_identity(rootfs, binary_package, extra_abi=extra_abi)
             if not same_target(builder_target, target) or builder_target.get('installed_local'):
                 raise ValueError('The existing builder does not match the supplied clean target ABI/source')
         install_local_build_dependencies(rootfs, guest, build_dependencies, dependency_records)
@@ -799,16 +829,17 @@ def build(output, sysroot, jobs, package, patches, runtime, inputs, revision=1,
             for name in ('debian/rules', 'debian/control'):
                 if (source / name).read_bytes() != packaging.extractfile(name).read():
                     raise ValueError('Original Debian packaging changed: ' + name)
-        guest(['sh', '-ec', 'cd "$1"; dpkg-source --before-build .; dpkg-checkbuilddeps -Pnocheck',
-               'prepare', directory])
+        guest(['sh', '-ec', 'cd "$1"; dpkg-source --before-build .; shift; exec "$@"',
+               'prepare', directory, 'dpkg-checkbuilddeps', '-P' + BUILD_PROFILES,
+               *(['-B'] if architecture_only else [])])
         if validate:
             validate(source)
         with (build_environment or package_build.environment)(rootfs) as settings:
-            guest(['env', *package_build.arguments(settings), f'DEB_BUILD_OPTIONS=nocheck parallel={jobs}',
-                   'DEB_BUILD_PROFILES=nocheck', 'sh', '-ec', 'cd "$1"; dpkg-buildpackage -b -us -uc',
-                   'build', directory])
+            guest(['env', *package_build.arguments(settings), f'DEB_BUILD_OPTIONS={BUILD_PROFILES} parallel={jobs}',
+                   'DEB_BUILD_PROFILES=' + BUILD_PROFILES, 'sh', '-ec', 'cd "$1"; shift; exec "$@"',
+                   'build', directory, *command])
             if test_build:
-                test_build(guest, directory)
+                test_build(guest, directory, settings)
         changes = work / f'{package}_{package_version.split(":")[-1]}_arm64.changes'
         buildinfo = changes.with_suffix('.buildinfo')
         change = next(row for row in controls(changes.read_text()) if row.get('Source') == package)
@@ -847,8 +878,8 @@ def build(output, sysroot, jobs, package, patches, runtime, inputs, revision=1,
         record = {'schema_version': 3, 'packages_built': True, 'target': target, 'source': origin,
                   'package_version': package_version, 'packages': packages, 'patches': patch_proof,
                   'inputs': inputs, 'recipe': BUILD_RECIPE, 'build_recipe_version': BUILD_RECIPE_VERSION,
-                  'build_command': BUILD_COMMAND,
-                  'build_options': f'nocheck parallel={jobs}', 'build_profiles': BUILD_PROFILES,
+                  'build_command': command,
+                  'build_options': f'{BUILD_PROFILES} parallel={jobs}', 'build_profiles': BUILD_PROFILES,
                   'changes_sha256': sha(changes), 'buildinfo_sha256': sha(buildinfo)}
         if dependency_records:
             record['build_dependencies'] = dependency_records

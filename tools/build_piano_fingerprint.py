@@ -126,13 +126,19 @@ def backend_archive(output, backend):
 def prepare_desktop_backend(output, uapi):
     """Export the reviewed source used by libfprint without building the CLI."""
     inputs = source_inputs()
+    tee_header = uapi / 'include/linux/tee.h'
+    tee_digest = digest(tee_header)
     backend = output / 'fingerprint/backend'
     stage_sources(backend, uapi)
     archive = backend_archive(output, backend)
     if source_inputs() != inputs:
         raise ValueError('Fingerprint inputs changed while preparing the backend')
-    (backend.parent / 'fingerprint.json').write_text(json.dumps(
-        {'inputs': inputs, 'backend_archive': archive}, indent=2) + '\n')
+    if digest(tee_header) != tee_digest or digest(backend / 'uapi/linux/tee.h') != tee_digest:
+        raise ValueError('Fingerprint TEE header changed while preparing the backend')
+    record = {'inputs': inputs, 'backend_archive': archive,
+              'uapi_headers': {'linux/tee.h': tee_digest}}
+    (backend.parent / 'fingerprint.json').write_text(json.dumps(record, indent=2) + '\n')
+    return record
 
 
 def build(output, flags, uapi, emulator=None):
@@ -299,7 +305,6 @@ def install_desktop(root, runtime, output):
 
 
 def desktop_service(root):
-    config = root / 'usr/lib/systemd/system/fprintd.service.d/20-piano.conf'
-    config.parent.mkdir(parents=True, exist_ok=True)
-    config.write_text('[Service]\nStateDirectory=piano-goodix\nStateDirectoryMode=0700\n'
-                      'DeviceAllow=char-uio rw\nDeviceAllow=char-tee rw\nDeviceAllow=char-bsg rw\n')
+    # The board BSP installs the fprintd drop-in with the firmware access policy.
+    if not (root / 'usr/lib/systemd/system/fprintd.service.d/10-piano-goodix.conf').is_file():
+        raise ValueError('Piano fingerprint service policy is missing')

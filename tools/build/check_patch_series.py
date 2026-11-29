@@ -14,7 +14,7 @@ sys.path.insert(0, str(ROOT / 'tools'))
 from ci_build_targets import TARGETS
 
 # Inherited series also record the upstream products that consume their patches.
-PATCH_TARGETS = (*TARGETS, 'debian-gnome', 'debian-kde', 'nyarch-gnome', 'steamos')
+PATCH_TARGETS = (*TARGETS, 'debian-gnome', 'debian-kde', 'nyarch-gnome', 'steamos', 'nixos')
 
 
 def digest(path):
@@ -92,7 +92,7 @@ def check(root=ROOT, products=PATCH_TARGETS):
                         any(not isinstance(target, str) for target in targets)):
                     errors.append(label + ': targets must be a nonempty product list')
                 elif len(set(targets)) != len(targets) or set(targets) - products:
-                    errors.append(label + ': targets must name distinct CI products: ' +
+                    errors.append(label + ': targets must name distinct build targets: ' +
                                   ', '.join(sorted(products)))
                 if 'upstream' in data:
                     errors.extend(upstream_errors(data['upstream'], label))

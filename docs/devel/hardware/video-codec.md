@@ -8,8 +8,8 @@
 | 系统 | FFmpeg | 构建入口 |
 | --- | --- | --- |
 | Debian sid | 9.0.2（Debian 源版本 `7:9.0.2-6`），保留 Debian 打包配置 | `tools/build_ffmpeg_packages.py` |
-| SteamOS | 8.1.1，保持 Valve 8.x 库接口和编译选项 | `tools/build_arch_ffmpeg.py` |
-| Nyarch | 9.0.2，保持当前 Arch 库接口 | `tools/build_arch_ffmpeg.py` |
+| SteamOS | 8.1.2，保持 Valve 8.x 库接口和编译选项 | `tools/build_arch_ffmpeg.py` |
+| Nyarch / Arch Denial | 9.1，保持 Arch Linux ARM 的库接口和编译选项 | `tools/build_arch_ffmpeg.py` |
 
 Arch 构建器读取目标系统已安装包的编译选项、依赖和版本信息，保留完整编解码功能，
 重新生成 pacman 包。不会把 FFmpeg 9 降级成 7，也不会用精简调试程序覆盖系统软件。
@@ -21,7 +21,7 @@ Debian 的包在 sid ARM64 环境编译；其他主机提供同一目标 ABI 的
 sudo ./build.sh ffmpeg --sysroot build/distros/debian-sid/rootfs --output build/ffmpeg --jobs 8
 ```
 
-构建器验证签名 sid Sources、`.dsc` 及全部归档哈希，使用未删减的 Debian `debian/rules`，同时构建标准与 extra codec 变体。运行集合包含独立的 `ffplay` 和七个 FFmpeg 9 库包，不再包含已移除的 `libpostproc`。Debian 的 orig 归档与 Nyarch 使用的 FFmpeg 9 官方归档相同，复用 `patches/ffmpeg/9.0.2/series.json`，不复制一套 Debian 专用补丁。Debian 打包版本单独记录在同目录 `debian.json`。
+构建器验证签名 sid Sources、`.dsc` 及全部归档哈希，使用原版 Debian `debian/rules`，同时构建标准与 extra codec 变体。运行集合包含独立的 `ffplay` 和七个 FFmpeg 9 库包，不再包含已移除的 `libpostproc`。各版本在各自的 `series.json` 中选用同一套共享补丁；Debian 打包版本单独记录在 `patches/ffmpeg/9.0.2/debian.json`。
 
 单独准备共用源码：
 
@@ -32,12 +32,31 @@ python tools/prepare_ffmpeg_source.py \
 ```
 
 源码归档及补丁固定 SHA256，补丁禁止模糊匹配，不修改 `upstream/`。
-FFmpeg 8 和 9 分别使用官方 8.1.1、9.0.2 归档。上游 9.0.2 及 Debian 的补丁系列尚未包含这些 V4L2 修正，因此继续重建标准发行版软件包。
+FFmpeg 9.1 已包含 V4L2 缓冲引用计数修复，旧版本使用同一份上游回移。
+其余状态切换和编码补丁仍通过原生软件包交付。
 
-SteamOS 和 Nyarch 的包缓存同时核对版本、补丁系列与二进制包哈希。
+SteamOS 和 Nyarch 的包缓存同时核对目标已装包的版本、编译选项、库依赖、
+补丁系列与二进制包哈希。
 修改系列后重新构建完整包；复用缓存时重新安装该包，不保留被基础软件源替换的版本。
+SteamOS 的 `libavformat.so.62` 和 Arch 的 `libavformat.so.63`
+保留原发行版向 Chromium / Qt WebEngine 提供的 `av_stream_get_first_dts`。
 
 Debian 的 `SOURCE.json` 同时绑定签名 sid 源身份、目标已安装运行库 ABI、原始 `debian/rules`／`debian/control`、补丁和二进制哈希。源码或 ABI 改变不能命中旧包；同目录的 `--resume` 校验这些身份后复用完整 `.changes` 或继续未完成对象，不重下已验哈希的归档、不重新配置完整软件包。
+
+## Qt 录制
+
+在 Debian 上，Qt Multimedia 录制 8 位 H.264 的 MP4 或 MOV 时，先尝试 Qt 原有的硬件编码器，再尝试 V4L2。打不开编码设备时继续走原有的软件编码。Qt 按尺寸、帧率和码率选择 H.264 级别，例如 3840×2160、60 fps 请求 Level 5.2。项目的 FFmpeg 包会把这一级别交给 V4L2 驱动。
+
+Qt 的改动随 Debian 原生包提供，不需要给应用设置插件路径。APT 源保留 Qt Multimedia 的同版本 ARM64 运行包、开发包和示例；不依赖这些包版本的文档仍从 Debian 官方源安装。
+
+在平板上安装这组 Qt 包及签名源的 FFmpeg 后，用系统的 Plasma Camera
+直接录制真实后摄及内置麦克风，不运行旧相机服务，不加载虚拟摄像头。
+相机已按所选档位采集时，Plasma Camera 保留实际采集时间戳，不再按另一个
+时钟抽帧。后摄实录 65 秒，MP4 可解码出 3921 张 3840×2160 画面，码流为
+H.264 Level 5.2、约 21.8 Mbit/s，最长画面间隔约 16.67 ms。
+前摄也用 Iris 完成 1920×1080／30 fps 有声录像，码流为 Level 4.0。
+音轨与画面结束时间可相差约 0.4 秒；还要对照同一声光事件检查同步，
+不能用两个轨道都能解码代替同步验收。
 
 ## 解码流程修正
 
@@ -70,13 +89,13 @@ FFmpeg 7 的适配和 Nyarch 完整 FFmpeg 9 软件包，均已在 Iris 硬件�
    内核补丁修正了空 PSC_LAST 的判断，并让带错误的最后一帧也正确结束旧队列。
 
 FFmpeg 缓冲区补丁与 Iris 的 PSC_LAST 修正均已纳入默认构建；内核改动收在
-[`0004-media.patch`](../../../patches/linux/7.3/0004-media.patch) 中。
+[`0327-LOCAL-media-iris-quiesce-irq-before-deinit-lock.patch`](../../../patches/linux/7.3/0327-LOCAL-media-iris-quiesce-irq-before-deinit-lock.patch) 中。
 FFmpeg 7 和 9 在实机完成 640×480 → 1280×720 → 640×480 的连续切换，
 36 帧全部解码、零解码错误，两版也各完成 12 帧 H.264 硬件编码。
 
-SteamOS 的完整 FFmpeg 8.1.1 包复用同一份 NV12 行复制、序列头合并和未启动编码器
+SteamOS 的 FFmpeg 8.1.2 包延续 8.1.1 的 NV12 行复制、序列头合并和未启动编码器
 退出修正。输入帧只提供可见高度，驱动的对齐高度仅用于目标缓冲区布局，
-不能按后者读取源图像。实机已完成 1280×720 的 30 帧 H.264 编码和全部 30 帧硬解。
+不能按后者读取源图像。8.1.1 实机完成了 1280×720 的 30 帧 H.264 编码和全部 30 帧硬解。
 裸码流的帧数检查使用 `-fps_mode passthrough`，避免输出同步策略丢弃时间戳相同的画面。
 
 同一内核补丁在取得核心锁之前先等待中断线程结束，
@@ -95,8 +114,10 @@ Iris 的 V4L2 帧率协商在设置 OUTPUT 时同步 CAPTURE，单独设置 CAPT
 3840×2160 的合成输入也完整读回 120 帧、60 fps 和 Level 5.2。
 这只核对编码和封装，不包含相机采集、实时帧间隔或长时间音画同步。
 
-FFmpeg 的 `h264_v4l2m2m` 随第一包提供 H.264 的 SPS/PPS，而直写 Matroska
-在首包之前就需要这组参数。TS 可在码流内接收它们，录好后可以通过 `-c copy` 转封。
+Iris 的 H.264 和 HEVC 编码器随第一个编码包交付参数集。项目的 FFmpeg 可直接写入
+Matroska 文件，从首包提取参数集并写回轨道的 `CodecPrivate`，再写视频数据。
+通过管道输出 Matroska 时，必须在写文件头前提供参数集。需要把编码结果写到管道时，
+可以用 MPEG-TS，让接收端从码流读取参数集。
 
 后续验证必须确认完整输出切换前后的全部帧，不能仅看进程退出码。其他编码格式、
 容器播放时序以及播放器自动选择硬解的行为，也需要分别检查。
