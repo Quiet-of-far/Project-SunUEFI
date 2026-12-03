@@ -46,7 +46,7 @@
     },
     {
       "file": "0005-turnip-a8xx-word-reuse.patch",
-      "sha256": "12a525fbc382f9af4943c058d074249488bd529ba99b407b3bbd6e2528bc9ac3",
+      "sha256": "0c8d526fbdd5bc4dfa50630e73a08e5630c1eca5b63602ce89ffa7bf6ba02839",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/yzddmr6/xiaomipad-8pro-mainline/blob/9654edb8cb726eafec34afb77602b3e4bca56527/mesa/turnip-a8xx-word-reuse.patch",
