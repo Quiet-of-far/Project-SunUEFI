@@ -6,7 +6,7 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
-PATCH = ROOT / 'patches/linux/7.3/0496-LOCAL-power-piano-charge-limit.patch'
+PATCH = ROOT / 'patches/linux/7.3/0664-LOCAL-power-piano-charge-limit.patch'
 
 
 def patched_function(name):
@@ -56,7 +56,7 @@ union power_supply_propval { int intval; };
 struct power_supply { void *data; };
 struct piano_mca {
     void *client;
-    unsigned charge_end_threshold, charge_limit_ua;
+    unsigned charge_end_threshold, charge_limit_ua, skin_idle_poll_ms;
     bool end_latched, end_paused, inhibit_charge, inhibit_stopped_cp;
     bool normal_full, policy_stopped, policy_suspended, service_up;
     int cp, poll, policy_lock;
@@ -125,7 +125,9 @@ int main(void) {
     piano_mca_update_end_threshold(&m); assert(!m.end_paused && !m.end_latched);
     assert(!piano_mca_usb_set_property(&psy,1,&v) && m.charge_end_threshold==80 && requests==1);
     int before=notifications;
+    m.skin_idle_poll_ms=10000;
     assert(!piano_mca_usb_set_property(&psy,1,&v) && notifications==before);
+    assert(m.skin_idle_poll_ms==0);
     v.intval=49; assert(piano_mca_usb_set_property(&psy,1,&v)==-EINVAL);
     v.intval=101; assert(piano_mca_usb_set_property(&psy,1,&v)==-EINVAL);
     v.intval=80; assert(piano_mca_usb_set_property(&psy,UNUSED_PROPERTY,&v)==-EINVAL);

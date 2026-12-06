@@ -129,6 +129,18 @@ class KernelPolicyCacheTests(unittest.TestCase):
             {'kernel_policy':policy['policy'],'kernel_policy_sha256':'0'*64},policy))
 
 
+class KernelConfigurationFragmentTests(unittest.TestCase):
+    def test_platform_fragment_matches_reviewed_overrides(self):
+        fragment=(ROOT/'linux/configs/piano-platform.config').read_text()
+        modules=full.module_overrides(fragment,'platform')
+        self.assertEqual(modules,full.PLATFORM_OVERRIDES)
+        effective=full.config_values(full.effective_config(modules))
+        for key in ('CONFIG_PM_DEVFREQ','CONFIG_ARM_QCOM_RPMH_MEMORY_DEVFREQ'):
+            self.assertEqual(effective[key],'y')
+            with self.subTest(symbol=key),self.assertRaises(ValueError):
+                full.module_overrides(fragment.replace(key+'=y',key+'=n'),'platform')
+
+
 class PianoFullKernelTests(unittest.TestCase):
     def setUp(self):
         if not (KERNEL/'arch/arm64/configs/piano_defconfig').exists():
@@ -203,7 +215,7 @@ class PianoFullKernelTests(unittest.TestCase):
         self.assertIn('piano.root=LABEL=PIANO_EXTERNAL',command);self.assertNotIn('root=PARTLABEL=userdata',command)
         disk=full.command_line('PARTUUID=ffc480ed-c219-400b-a8f9-5f6805aa1f34')
         self.assertIn('piano.root=PARTUUID=ffc480ed-c219-400b-a8f9-5f6805aa1f34',disk)
-        for flag in ('rdinit=/pianoinit','pd_ignore_unused','clk_ignore_unused','iommu.passthrough=1'):self.assertIn(flag,command)
+        for flag in ('rdinit=/pianoinit','pd_ignore_unused','clk_ignore_unused','iommu.passthrough=1','kfence.deferrable=1'):self.assertIn(flag,command)
         for bad in ('PARTLABEL=userdata','/dev/sda','ram root=PARTLABEL=userdata','LABEL=userdata'):
             with self.subTest(root=bad),self.assertRaises(ValueError):full.command_line(bad)
         values=full.config_values(full.effective_config({}))
