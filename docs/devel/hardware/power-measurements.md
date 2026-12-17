@@ -217,7 +217,7 @@ systemd-oomd 在 15 秒无电脑查询的窗口有 12 次 timerfd 唤醒。syste
 
 修复后的驱动在 DRM 检查本次提交时，按已经拆分、裁剪和旋转的取数矩形及缩放比计算每条管线的时钟。旧驱动直到写硬件时才更新图层缓存，可能低估新图层第一帧的需求。平板关闭所有强制时钟和带宽设置后，七档刷新率均自动选到表中的 MDP 时钟和 MMCX 档位，两路欠载计数均为零。120 Hz 下用 DRM 直接提交画面，单层全屏使用 532 MHz。加入 1900 像素宽的图层、加入纵向缩小的图层，以及熄屏后直接启用宽图层，三种情况下第一次翻页完成时和稳定后的时钟均为 575 MHz，实测刷新率均为 119.989 Hz，两路接口均未新增欠载或超时。[项目显示时钟修复](../../../patches/linux/7.3/0599-LOCAL-drm-msm-dpu-vote-clock-for-allocated-mixers-and-pipes.patch) · [DPU 图层与时钟计算](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/gpu/drm/msm/disp/dpu1/dpu_plane.c?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd) · [原厂核心与 UBWC 时钟字段](https://github.com/MiCode/vendor_opensource_display-drivers/blob/aa06fd1757c28dce96fbe4e04d4530ec21b52aac/msm/sde/sde_core_perf.c#L109-L115)
 
-刷新率切换还暴露了独立的带宽问题。仅回移上游对亮屏的修复后，驱动已能选对图层，但在计算本次提交的总带宽时仍读到旧值。90→144 Hz 后仍申请 3.193 GB/s，144→60 Hz 后仍申请 5.109 GB/s。项目补丁把每个取数矩形的带宽计算提前到图层检查。实机跟踪中，两次切换的第一笔请求分别为 **5.109 和 4.258 GB/s**，内存端的显示请求也随之更新。120 Hz 下单层全屏、加入宽图层、加入缩放图层、熄屏后启用宽图层，首帧翻页完成时与稳定后的请求分别为 4.258、6.786、5.921、6.786 GB/s。四种画面均未新增欠载或超时。这些数值表示驱动预留的读带宽，耗电差仍需独立测量。[上游亮屏修复](../../../patches/linux/7.3/0052-UPSTREAM-drm-msm-dpu-compute-bandwidth-from-new-crtc-state.patch) · [图层带宽修复](../../../patches/linux/7.3/0600-LOCAL-drm-msm-dpu-compute-plane-bandwidth-during-atomic-check.patch)
+刷新率切换还暴露了独立的带宽问题。仅回移上游对亮屏的修复后，驱动已能选对图层，但在计算本次提交的总带宽时仍读到旧值。90→144 Hz 后仍申请 3.193 GB/s，144→60 Hz 后仍申请 5.109 GB/s。项目补丁把每个取数矩形的带宽计算提前到图层检查。实机跟踪中，两次切换的第一笔请求分别为 **5.109 和 4.258 GB/s**，内存端的显示请求也随之更新。120 Hz 下单层全屏、加入宽图层、加入缩放图层、熄屏后启用宽图层，首帧翻页完成时与稳定后的请求分别为 4.258、6.786、5.921、6.786 GB/s。四种画面均未新增欠载或超时。这些数值表示驱动预留的读带宽，耗电差仍需独立测量。[上游亮屏修复](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=ca51da30cbbbf9a759415fb08bf69298d9ef0ba0) · [图层带宽修复](../../../patches/linux/7.3/0600-LOCAL-drm-msm-dpu-compute-plane-bandwidth-during-atomic-check.patch)
 
 当前显示修复进一步核对了原厂两种面板时序。50、48、30 Hz 使用 90 Hz 基础时序而非 120 Hz 基础时序；新设置使这四档使用 807067 kHz 像素时钟、417 MHz MDP、约 3.193 GB/s 平均带宽，120 Hz 对应 532 MHz 和 4.258 GB/s。普通 60 和 144 Hz 时序保持原来各自时序族。同一 BOE 面板的独立低档冷启动，120→90→50→48→30→120 的实际刷新率与两路图像 CRC 均符合预期，未见新使能欠载；旧关断尚有欠载。进一步修正了 DSI6G 映射基地址偏移导致的 VFP 双缓冲／FLUSH 寄存器误用，以及共享 CTL（控制单元）必须在两路物理 encoder 均停止后只清理一次。现有上游 slave-first 关断修复保留，独立 DSI bridge 停止视频引擎的位置改为 encoder 真正停扫后、面板关闭前。最后用同一 BOE 面板实际 120→90→120，并在 MDSS 自动挂起和保持开启两种设置下各完成一次 120 Hz 关屏／亮屏，四段均无欠载或超时，双 CRC、刷新率、FIFO、DB/FLUSH 和背光恢复正常。该四段没有重新跑完整低档路线；144、60 Hz 在这次短测只作了模式检查，同时保留此前的独立实测。尚未测出三项修复各自的整机节电量。[显示恢复](display-resume.md)
 
@@ -590,7 +590,7 @@ GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现�
 
 上述测试均没有启用 UFS PHY 自动掉电，AOSD 没有增加。
 
-项目内核还包含 UFS 主线运行时 PM／BSG／sysfs 等十二枚错误恢复修复。三枚 12 月 3 日 UFS 门控邮件修正 `REQ_CLKS_OFF` 提前退出、活动链路 Hibern8 判断及挂起前 Hibern8 顺序，保留 150 ms 门控。独立 ARM64 对象和实际源码错误路径验证通过，没有在真实系统盘故意制造 UFS 故障。[UFS 门控系列](https://lore.kernel.org/all/20261202235113.1632498-1-vladimir.zapolskiy@linaro.org/) · [主线运行时 PM 修复](../../../patches/linux/7.3/0075-UPSTREAM-scsi-ufs-core-introduce-ufshcd-rpm-resume-and-get-helper.patch)
+项目内核还包含 UFS 主线运行时 PM／BSG／sysfs 等十二枚错误恢复修复。三枚 12 月 3 日 UFS 门控邮件修正 `REQ_CLKS_OFF` 提前退出、活动链路 Hibern8 判断及挂起前 Hibern8 顺序，保留 150 ms 门控。独立 ARM64 对象和实际源码错误路径验证通过，没有在真实系统盘故意制造 UFS 故障。[UFS 门控系列](https://lore.kernel.org/all/20261202235113.1632498-1-vladimir.zapolskiy@linaro.org/) · [主线运行时 PM 修复](https://git.kernel.org/pub/scm/linux/kernel/git/torvalds/linux.git/commit/?id=cbab12e5b4a7f49d5add4301de275351269cd431)
 
 #### UFS 与通用电源错误修复
 
@@ -608,7 +608,7 @@ GCC 三路 UFS RX0／RX1／TX0 符号时钟原来缺少实际 PHY 父级，现�
 
 ### GPU 供电和带宽
 
-A830 的 GMU 由自己的带宽表控制内存请求。旧版驱动会在所有非零带宽档提交 ACV 性能请求，而该 GPU 的阈值实际为 10,687,500 kB/s；还分别用错误的 OPP 表、未量化的等级计算 MX 依赖和次电源轨请求。正式 stable 回移修正这三个计算。另两枚正式上游补丁按 GMU 的实际空闲状态关断，并在 GMU 接管调频后释放 AP 为启动而保留的初始带宽，不撤销 GMU 自己的活动请求。这五枚修复按 7.3.y 前置关系回移，ARM64 受影响对象及联合链接通过。同机原厂对照中，GPU 已运行时挂起时 AP 普通互联请求为零，因此不能用这些活动期修复直接解释持续熄屏的功耗差。[ACV 阈值](../../../patches/linux/7.3/0055-UPSTREAM-drm-msm-a6xx-honor-A8x-perfmode-BW-threshold.patch) · [MX 依赖](../../../patches/linux/7.3/0057-UPSTREAM-drm-msm-a6xx-fix-RPMH-dependency-votes.patch) · [初始带宽](../../../patches/linux/7.3/0059-UPSTREAM-drm-msm-a6xx-fix-stale-boot-up-BW-vote.patch)
+A830 的 GMU 由自己的带宽表控制内存请求。旧版驱动会在所有非零带宽档提交 ACV 性能请求，而该 GPU 的阈值实际为 10,687,500 kB/s；还分别用错误的 OPP 表、未量化的等级计算 MX 依赖和次电源轨请求。正式 stable 回移修正这三个计算。另两枚正式上游补丁按 GMU 的实际空闲状态关断，并在 GMU 接管调频后释放 AP 为启动而保留的初始带宽，不撤销 GMU 自己的活动请求。这五枚修复按 7.3.y 前置关系回移，ARM64 受影响对象及联合链接通过。同机原厂对照中，GPU 已运行时挂起时 AP 普通互联请求为零，因此不能用这些活动期修复直接解释持续熄屏的功耗差。[ACV 阈值](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=c2cc627a1a5646737ab217564cde47c28b2f449b) · [MX 依赖](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=b91648f74186c6db6226971b3e9f504466ec6ffb) · [初始带宽](../../../patches/linux/7.3/0059-UPSTREAM-drm-msm-a6xx-fix-stale-boot-up-BW-vote.patch)
 
 原厂和已回移的 SM8750 主线设备树都描述了 GPU 的 GX 电源域，但此前项目折叠设备树使用旧的厂商 GX 节点，GMU 实际只取得 CX。补齐主线 `qcom,sm8750-gxclkctl` 及其三个父电源域，并让 GMU 引用 CX、GX 两域。未改变寄存器地址、GPU 频率或电压；硬件通常仍由 GMU 管理 GX。保持相同内核，仅更换包含该拓扑的 DTB 时，实测驱动已绑定，`genpd:1:3d6c000.gmu` 确实出现，闲置时 GX 和 GPUCC CX 均为关闭。使用现有 Mesa 的 Adreno 830 离屏绘制实际通过像素校验；深睡 CXSD／DDR 分别驻留 29.479／29.480 秒，唤醒后再次绘制并回到运行时挂起。这补齐了此前缺失的正确硬件拓扑，没有测出独立瓦数或证明故障时的强制 GPU 复位已安全。[折叠 GX 设备树](../../../linux/dts/piano-gpu-gx-domain.dtso) · [主线 GPU 电源域](../../../patches/linux/7.3/0012-UPSTREAM-arm64-dts-qcom-sm8750-gpu-clocks-iommu.patch)
 

@@ -18,7 +18,7 @@ Piano 使用两路 DSI 驱动同一块面板，默认 120 Hz。120／60 Hz 为�
 | --- | --- |
 | PLL 初始化 | 避免注册时钟提供者时提前启动未配置的 PLL |
 | [双路 DSI PHY](../../../patches/linux/7.3/0324-EXTERNAL-drm-msm-dsi-bonded-piano.patch) | 保存并恢复主、从两路 PHY 的分频状态 |
-| [DPU 停止顺序](../../../patches/linux/7.3/0079-UPSTREAM-drm-msm-dpu-disable-slave-encoder-before-master.patch) | 先停止从路，再停止主路；最后一次共享 CTL 清理时两路视频时序均已停止 |
+| [DPU 停止顺序](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/commit/?id=12d0650b48ba281be654a56585736f57637b21d3) | 先停止从路，再停止主路；最后一次共享 CTL 清理时两路视频时序均已停止 |
 | PHY 接口时钟 | 通过 runtime PM 管理 PHY 接口时钟 |
 | [背光渐灭](../../../patches/linux/7.3/0417-LOCAL-backlight-ktz8866-disable-ramp.patch) | 等待两颗背光芯片渐灭完成，再关闭面板和视频链路 |
 | 面板命令顺序 | 保留 CSOT 的 B2→B3 和 BOE 的 B3→B2 原厂命令顺序 |
