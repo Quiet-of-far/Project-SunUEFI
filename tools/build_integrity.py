@@ -10,7 +10,7 @@ from firmware_workspace import active_root, validate_sources
 NAMES={'stage0':'piano','probe':'pianoProbe','linux':'pianoLinux','gui':'pianoGui','product':'pianoProduct'}
 
 def output_names(profile):
-    return ('PianoUEFI-product.fd','BootShim.bin') if profile=='product' else ('piano-stage0.fd','BootShim.bin')
+    return ('SunUEFI-piano.fd','BootShim.bin') if profile=='product' else ('piano-stage0.fd','BootShim.bin')
 
 
 def sha(path):
@@ -69,7 +69,7 @@ def inputs(root,profile):
             verify_display_mapping(root,target,prepared.get('display_mapping',{}))
         from piano_display_mapping import source_files as display_sources
         files.update(display_sources(root))
-        files.update(root/path for path in ('tools/compose_piano_dtb.py','tools/analyze_capture.py'))
+        files.update(root/path for path in ('tools/fdt.py','tools/analyze_capture.py'))
         files.update(root/'uefi/handoff/early-memory'/name for name in EARLY_FILES)
         from prepare_product_handoff import prepare as handoff, verify_provider
         handoff_record=handoff(root,apply=False)

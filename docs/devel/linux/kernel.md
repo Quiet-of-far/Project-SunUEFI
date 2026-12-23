@@ -1,13 +1,13 @@
 # 内核来源与配置
 
 Arch Linux ARM + niri 使用本项目的 Piano 设备内核。
-默认构建使用稳定版 Linux 7.3.8，版本名为 `7.3.8-piano-sunuefi-cachy-optimize`。
+默认构建使用稳定版 Linux 7.3.10，版本名为 `7.3.10-piano-sunuefi-cachy-optimize`。
 桌面名称属于 root 镜像，内核名称不带 `gnome` 或构建目录的 Git 后缀。
 
 ## 源码与硬件适配
 
-Linux 基线为上游稳定版 `v7.3.8`，提交
-`5c986616994475d0e5f56f22dfddd2fadcd2c07b`。Piano 的公开硬件适配来自
+Linux 基线为上游稳定版 `v7.3.10`，提交
+`ea5adf2e9e933a41805de530979d773340ee0cc0`。Piano 的公开硬件适配来自
 `blu-sharky/linux-piano`，在新基线上继续保留本项目的显示、音频、输入、
 充电、睡眠和编解码修正。
 
@@ -141,7 +141,7 @@ Gunyah 虚拟机运行仍需实机验证，不能以设备节点出现代替。
 
 ## Piano 启动配置
 
-打包时由 `tools/package_release.py` 将折叠后的原厂 DT 转成主线使用的最终设备树。
+设备树由内核 Kbuild 编译，打包时使用与内核同一构建生成的 board.dtb。
 旧 SDE／CPAS／VIDC／SPF 节点由主线显示、CAMSS、Iris 和音频节点接管；旧 ICC
 参数和被误识别为 GPIO 的厂商标志不再作为标准绑定传给内核。ADSP 的固件、
 内存和电源资源保留，只删除主线 PAS 驱动不使用的旧 ICC 属性。

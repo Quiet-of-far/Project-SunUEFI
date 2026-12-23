@@ -13,7 +13,7 @@
   ▼
 合体 BOOT 选择器 (3 秒倒计时)
   ├── 选 Android ──► 跳到原厂内核入口 ──► HyperOS
-  └── 选 UEFI ─────► 进入 EDK2 UEFI 核心 (PianoUEFI-product.img)
+  └── 选 UEFI ─────► 进入 EDK2 UEFI 核心 (SunUEFI-piano.img)
                        │
                        ├─► 常驻 USB Fastboot 服务 (SunUEFI-piano)
                        ├─► 显示 SimpleInit 图形菜单
@@ -43,7 +43,7 @@
 
 ### 启动路线记忆
 
-在 Android 引导助手中选择的系统会被保存为默认启动路线，开机时临时用音量键改选不会改变默认值。Android 槽位（A/B）直接读取高通 GPT 的活动槽位属性。在 Linux 下运行 `piano-next-boot android --reboot` 即可切回 Android。
+在 Android 引导助手中选择的系统会被保存为默认启动路线，开机时临时用音量键改选不会改变默认值。Android 槽位（A/B）直接读取高通 GPT 的活动槽位属性。在 Linux 下运行 `sunuefi-next-boot android --reboot` 即可切回 Android。
 
 ### 两个 Fastboot
 

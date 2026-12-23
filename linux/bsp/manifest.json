@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "piano-device-config",
-  "version": "0.1.3",
+  "version": "0.1.7",
   "source": {
     "url": "https://github.com/blu-sharky/debian-piano.git",
     "commit": "25babfe3ff5d8ddee98b1e0ea88152d69a0c01b1"
@@ -38,13 +38,13 @@
     },
     {
       "group": "common",
-      "path": "usr/lib/systemd/logind.conf.d/50-piano.conf",
+      "path": "usr/lib/systemd/logind.conf.d/50-sunuefi-tablet.conf",
       "type": "file",
       "mode": "0644",
       "uid": 0,
       "gid": 0,
       "sha256": "ddc36041435e92fb8a606ece9babff5d6bdc7731ee4ca1446e305a69dfe2b926",
-      "source": "linux/bsp/common/usr/lib/systemd/logind.conf.d/50-piano.conf",
+      "source": "linux/bsp/common/usr/lib/systemd/logind.conf.d/50-sunuefi-tablet.conf",
       "source_sha256": "ddc36041435e92fb8a606ece9babff5d6bdc7731ee4ca1446e305a69dfe2b926",
       "source_git_mode": "100644",
       "license": "MIT",
@@ -85,17 +85,17 @@
       "mode": "0644",
       "uid": 0,
       "gid": 0,
-      "sha256": "d944dcfaebf17e89632e1f9408dd7acb670036aa4dfb68a3a1f5acbee1bff448",
+      "sha256": "b4d4f9cd1cfbe30a2ec96b02433987f41f5d2a96f56846c39b0d0ef02665ab1b",
       "source": "rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf",
       "source_sha256": "ed1b91e6f7e4cef76f1f60cfe3dc01d249cfb0267bb983bfc362df8f4f97609c",
       "source_git_mode": "100644",
       "license": "MIT",
       "patch": "patches/0001-ucm-piano-microphone-and-speakers.patch",
-      "patch_sha256": "580059664918d3620a99f8696b98e94ae21ccff068c5dfc075a51e8d622d7be8",
+      "patch_sha256": "0dcf50d521974f2c19e8e1eae26a0a497b1a168ff4016548b4943f98f366144e",
       "derived_from": {
-        "path": "patches/linux/7.3/0337-EXTERNAL-asoc-qcom-piano-voice-mono.patch",
-        "patch_id": "ba6a701bf6d5146f200e76a7513a97f266007bda",
-        "scope": "CaptureChannels 1 requires the Piano-specific VA mono FE/BE kernel route"
+        "path": "patches/linux/7.3/0770-LOCAL-ASoC-qcom-piano-stereo-capture.patch",
+        "patch_id": "631f14a94d100e41adec53e9309593f507a9a03e",
+        "scope": "Stereo capture on VA decimators 0 and 1 with a 24-bit backend"
       }
     },
     {
@@ -241,10 +241,24 @@
       "mode": "0644",
       "uid": 0,
       "gid": 0,
-      "sha256": "34d0ead0f47cac49d7c87c3a26f955630d114f0ddbb94a83f49f713389ba0485",
+      "sha256": "67a754fe89739e2f2f3e9556d48133e9407f9896b9ea9e75935ba618211d1cd7",
       "source": "linux/bsp/common/etc/wireplumber/wireplumber.conf.d/50-piano-audio.conf",
       "source_component": "Project SunUEFI",
-      "source_sha256": "34d0ead0f47cac49d7c87c3a26f955630d114f0ddbb94a83f49f713389ba0485",
+      "source_sha256": "67a754fe89739e2f2f3e9556d48133e9407f9896b9ea9e75935ba618211d1cd7",
+      "source_git_mode": "100644",
+      "license": "MIT"
+    },
+    {
+      "group": "common",
+      "path": "usr/share/wireplumber/scripts/dap-playback-level.lua",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "c4bdff107bf6e02179bd6fcf2288fb2cf44a54724116872e0b194b168bcd4d67",
+      "source": "linux/bsp/common/usr/share/wireplumber/scripts/dap-playback-level.lua",
+      "source_component": "Project SunUEFI",
+      "source_sha256": "c4bdff107bf6e02179bd6fcf2288fb2cf44a54724116872e0b194b168bcd4d67",
       "source_git_mode": "100644",
       "license": "MIT"
     },
@@ -317,6 +331,34 @@
       "license": "MIT",
       "sha256": "7e552036d2f8129aaa975ed7af7d670bdd522da0b76017d62c74ea8c1b6bdd25",
       "source_sha256": "7e552036d2f8129aaa975ed7af7d670bdd522da0b76017d62c74ea8c1b6bdd25"
+    },
+    {
+      "group": "common",
+      "path": "usr/lib/systemd/system/piano-wlan-region.service",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/usr/lib/systemd/system/piano-wlan-region.service",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "36c77dab650c9e44f4c876eaad6e48acd51e67429f5fcc53979d9c543c3a0f6b",
+      "source_sha256": "36c77dab650c9e44f4c876eaad6e48acd51e67429f5fcc53979d9c543c3a0f6b"
+    },
+    {
+      "group": "common",
+      "path": "usr/libexec/piano/piano-wlan-region",
+      "type": "file",
+      "mode": "0755",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/usr/libexec/piano/piano-wlan-region",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100755",
+      "license": "MIT",
+      "sha256": "619bd1d677b920b43bffb3dbcf27a6cb126a43fe30de24b24ce819d2a83ced7d",
+      "source_sha256": "619bd1d677b920b43bffb3dbcf27a6cb126a43fe30de24b24ce819d2a83ced7d"
     },
     {
       "group": "common",
@@ -429,6 +471,48 @@
       "source_sha256": "8d157cd6d2d1856246f78ed48a9d46fee0f4c3a38bee95b9fc7faf583f3e6af1",
       "source_git_mode": "120000",
       "license": "MIT"
+    },
+    {
+      "group": "common",
+      "path": "usr/lib/udev/rules.d/73-gunyah.rules",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/usr/lib/udev/rules.d/73-gunyah.rules",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "41fb2bbec68ec7b73d6b7f0d5338d83762d867257a8c9cdaf3911fe1fbc97dc7",
+      "source_sha256": "e013331aad036a7c33d5377376975a4becc6db850897aaacc762d1d42e3d1685"
+    },
+    {
+      "group": "common",
+      "path": "usr/lib/sysusers.d/gunyah.conf",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/usr/lib/sysusers.d/gunyah.conf",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "c658fb2a956891c7085f8e9099cc55fbf6fff3dd79091c08752cdb5f16d5f26e",
+      "source_sha256": "c658fb2a956891c7085f8e9099cc55fbf6fff3dd79091c08752cdb5f16d5f26e"
+    },
+    {
+      "group": "common",
+      "path": "etc/security/limits.d/90-gunyah.conf",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/etc/security/limits.d/90-gunyah.conf",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "35e0fce9724db4cfb1003321fd73e4217f9f3d50b78a856cea5a649c5ec9cff7",
+      "source_sha256": "8f969f57d8a9c320d8133deb187a70861150b8e314e9d0c6f39aab8ba83d24c9"
     }
   ],
   "excluded": [

@@ -31,6 +31,8 @@ STATIC EFI_GUID mRuntimeGuid=PIANO_PRODUCT_RUNTIME_PROTOCOL_GUID;
 STATIC EFI_GUID mSetupGuid={0x462caa21,0x7614,0x4503,{0x83,0x6e,0x8a,0xb6,0xf4,0x66,0x23,0x31}};
 STATIC EFI_GUID mShellGuid={0x7c04a583,0x9e3e,0x4f1c,{0xad,0x65,0xe0,0x52,0x68,0xd0,0xb4,0xd1}};
 STATIC EFI_GUID mBootPickerGuid={0xeec25bdc,0x67f2,0x4d95,{0xb1,0xd5,0xf8,0x1b,0x20,0x39,0xd1,0x1d}};
+// AndroidBoot.inf FILE_GUID 2F6C1A4E-8B3D-4C57-A1E9-6D0B7F3C5A21
+STATIC EFI_GUID mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}};
 STATIC PIANO_BOOT_POLICY_REPORT mReport;
 STATIC EFI_HANDLE mParent,mProtocolHandle;
 STATIC EFI_EVENT mExitEvent,mKeyEvent;
@@ -87,12 +89,13 @@ STATIC BOOLEAN UsbBulkInProgress(VOID) {
 }
 STATIC BOOLEAN UiAction(UINT32 Action) {
   return (Action>=PIANO_PRODUCT_ACTION_SIMPLEINIT && Action<=PIANO_PRODUCT_ACTION_SHELL)
-    || Action==PIANO_PRODUCT_ACTION_BOOT_PICKER;
+    || Action==PIANO_PRODUCT_ACTION_BOOT_PICKER
+    || Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT;
 }
 STATIC EFI_STATUS QueueAction(PIANO_PRODUCT_RUNTIME_PROTOCOL *This,UINT32 Action,
   PIANO_BOOT_SELECTION Selection,UINT16 Number) {
   if(This!=&mRuntime || Action<PIANO_PRODUCT_ACTION_SIMPLEINIT ||
-     Action>PIANO_PRODUCT_ACTION_BOOT_PICKER)return EFI_INVALID_PARAMETER;
+     Action>PIANO_PRODUCT_ACTION_ANDROID_BOOT)return EFI_INVALID_PARAMETER;
   UINT32 ResetTarget=Action>=PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN &&
     Action<=PIANO_PRODUCT_ACTION_REQUEST_EDL?Action-PIANO_PRODUCT_ACTION_REQUEST_SHUTDOWN+1:0;
   PIANO_USB_SERVICE_ACTION Reason=(Action==PIANO_PRODUCT_ACTION_REQUEST_REBOOT||ResetTarget)?PianoUsbServiceActionReboot:
@@ -506,14 +509,36 @@ EFI_STATUS PianoBootPolicyInitialize(EFI_HANDLE Parent) {
   S=Exact(gBS->RegisterProtocolNotify(&gEfiSimpleTextInputExProtocolGuid,mKeyEvent,&mKeyRegistration));RequireAlive();if(S!=EFI_SUCCESS || !mKeyRegistration){mReport.Retained=TRUE;return S==EFI_SUCCESS?EFI_COMPROMISED_DATA:S;}
   mKeysDirty=TRUE;RefreshKeys();return mReport.Retained?EFI_COMPROMISED_DATA:EFI_SUCCESS;
 }
+STATIC EFI_STATUS EndUi(EFI_STATUS Status) {
+  mReport.LastAction=Status;
+  mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;
+  mReport.Dispatching=FALSE;
+  return Status;
+}
+// Both hotkeys and a BootNext entry can open a UI. Connect at APP only
+// after accepting that request, never from the keyboard or timer callback.
+STATIC EFI_STATUS BeginUi(UINT32 Action) {
+  mReport.Dispatching=TRUE;
+  mReport.ActiveAction=Action;
+  EFI_STATUS Status=mStartupUsbProof?StartupUsbAbsent():PianoUsbControllerServiceConnect();
+  RequireAlive();
+  if(Status!=EFI_SUCCESS){
+    mReport.Retained=TRUE;
+    // UI navigation and a return to the core use these two values.
+    if(Status==EFI_ABORTED || Status==EFI_END_OF_FILE)Status=EFI_DEVICE_ERROR;
+    return EndUi(Exact(Status));
+  }
+  ++mReport.AppRuns;
+  return EFI_SUCCESS;
+}
 STATIC EFI_STATUS RunSimpleInit(VOID) {
-  EFI_STATUS Status=Exact(PianoProductAcquireSimpleInit(&mPayload,NULL));RequireAlive();
-  mReport.PayloadStatus=Status;
+  EFI_STATUS Status=Exact(PianoProductAcquireSimpleInit(&mPayload));RequireAlive();
   if(Status==EFI_SUCCESS) {
     mPayloadLoan=TRUE;
     if(!mPayload.Image || !mPayload.Lease || mPayload.Bytes<4096 || mPayload.Bytes>0x4000000)RetainAndHalt();
     Status=Exact(PianoProductValidateSimpleInit(&mPayload));RequireAlive();
   }
+  mReport.PayloadStatus=Status;
   if(Status==EFI_SUCCESS)Status=PianoApplicationRunBuffer(mParent,mPayload.Image,mPayload.Bytes,
     NULL,0x8000000,&mReport.Application);
   RequireAlive();
@@ -527,28 +552,26 @@ STATIC EFI_STATUS RunSimpleInit(VOID) {
 }
 STATIC EFI_STATUS EFIAPI OpenSimpleInit(PIANO_PRODUCT_RUNTIME_PROTOCOL *This) {
   if(This!=&mRuntime)return EFI_INVALID_PARAMETER;
-  if(!mAlive || !mReport.ProtocolInstalled || mReport.Retained || mReport.Pumping ||
+  if(!mAlive || !mReport.ProtocolInstalled || mReport.Retained || mReport.Pumping || mStartupWindow ||
      mReport.Dispatching || mReport.ActiveAction!=PIANO_PRODUCT_ACTION_NONE)return EFI_ACCESS_DENIED;
   EFI_STATUS Status=AtApp();if(Status!=EFI_SUCCESS)return Status;
   if(mReport.PendingAction!=PIANO_PRODUCT_ACTION_NONE || UsbBulkInProgress())return EFI_ABORTED;
   mReport.RequestedCoreAction=PianoUsbServiceActionNone;
-  mReport.Dispatching=TRUE;mReport.ActiveAction=PIANO_PRODUCT_ACTION_SIMPLEINIT;++mReport.AppRuns;
-  Status=RunSimpleInit();
-  mReport.LastAction=Status;mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;mReport.Dispatching=FALSE;
-  return Status;
+  Status=BeginUi(PIANO_PRODUCT_ACTION_SIMPLEINIT);
+  if(Status!=EFI_SUCCESS)return Status;
+  return EndUi(RunSimpleInit());
 }
 EFI_STATUS PianoBootPolicyDispatchPending(VOID) {
   if(!mReport.Initialized || !mReport.ProtocolInstalled)return EFI_NOT_READY;
+  if(mStartupWindow || mReport.Pumping)return EFI_ACCESS_DENIED;
   if(mReport.Dispatching || mReport.Retained)return EFI_ALREADY_STARTED;
   EFI_STATUS S=AtApp();if(S!=EFI_SUCCESS)return S;
   UINT32 Action;UINT64 Sequence;S=Pending(&mRuntime,&Action,&Sequence);if(S!=EFI_SUCCESS)return S;
   if(Action==PIANO_PRODUCT_ACTION_NONE)return EFI_NOT_FOUND;
   S=Ack(&mRuntime,Sequence);if(S!=EFI_SUCCESS)return S;
-  mReport.Dispatching=TRUE;mReport.ActiveAction=Action;
-  if(Action==PIANO_PRODUCT_ACTION_RETURN_CORE){
-    mReport.LastAction=EFI_END_OF_FILE;mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;mReport.Dispatching=FALSE;return EFI_END_OF_FILE;
-  }
-  BOOLEAN SetupFallback=FALSE;++mReport.AppRuns;
+  if(Action==PIANO_PRODUCT_ACTION_RETURN_CORE)return mReport.LastAction=EFI_END_OF_FILE;
+  S=BeginUi(Action);if(S!=EFI_SUCCESS)return S;
+  BOOLEAN SetupFallback=FALSE;
   if(Action==PIANO_PRODUCT_ACTION_SIMPLEINIT) {
     S=RunSimpleInit();
   } else {
@@ -560,14 +583,15 @@ EFI_STATUS PianoBootPolicyDispatchPending(VOID) {
     }
     if(S==EFI_SUCCESS){BOOLEAN Previous=PianoSetStandardKeyNavigation(TRUE);
       CONST EFI_GUID *File=Action==PIANO_PRODUCT_ACTION_SETUP?&mSetupGuid:
-        Action==PIANO_PRODUCT_ACTION_BOOT_PICKER?&mBootPickerGuid:&mShellGuid;
+        Action==PIANO_PRODUCT_ACTION_BOOT_PICKER?&mBootPickerGuid:
+        Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT?&mAndroidBootGuid:&mShellGuid;
       S=PianoFvApplicationRun(mParent,File,
         Action==PIANO_PRODUCT_ACTION_SHELL?L"Shell.efi -nostartup -nointerrupt -nomap":NULL,0x2000000,&mReport.Application);
       RequireAlive();if(!mReport.Application.Retained)PianoSetStandardKeyNavigation(Previous);
     }
     RequireAlive();if(mReport.Application.Retained)RetainAndHalt();
   }
-  mReport.LastAction=S;mReport.ActiveAction=PIANO_PRODUCT_ACTION_NONE;mReport.Dispatching=FALSE;
+  EndUi(S);
   if(Action==PIANO_PRODUCT_ACTION_BOOT_PICKER && S==EFI_NOT_FOUND)return QueueStartupDefault();
   if(SetupFallback){
     // Setup was ACKed before readiness, and no loader ran. Queue the menu once
@@ -614,7 +638,7 @@ EFI_STATUS PianoBootPolicyRun(VOID) {
     if(Service!=EFI_SUCCESS && Service!=EFI_NOT_READY && Service!=EFI_ABORTED)return Service;
     if(Action==PIANO_PRODUCT_ACTION_BOOT_PICKER) {
       Get=QueueStartupDefault();if(Get!=EFI_SUCCESS)return Get;
-    } else if(Action==PIANO_PRODUCT_ACTION_SETUP || Action==PIANO_PRODUCT_ACTION_SHELL) {
+    } else if(Action==PIANO_PRODUCT_ACTION_SETUP || Action==PIANO_PRODUCT_ACTION_SHELL || Action==PIANO_PRODUCT_ACTION_ANDROID_BOOT) {
       Get=Pending(&mRuntime,&Action,&Sequence);RequireAlive();if(Get!=EFI_SUCCESS)return Get;
       if(Action==PIANO_PRODUCT_ACTION_NONE){Get=Request(&mRuntime,PIANO_PRODUCT_ACTION_SIMPLEINIT);if(Get!=EFI_SUCCESS)return Get;}
     }

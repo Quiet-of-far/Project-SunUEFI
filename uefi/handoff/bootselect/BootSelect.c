@@ -17,6 +17,7 @@ static void Trace(unsigned Stage,uint64_t Base,uint64_t Dtb) {
 
 typedef struct {
   int Valid, Mode, Splash, StockRecovery, StockCharging, Keys;
+  const uint8_t *VideoArg;
   uint32_t Total;
   uint64_t Initrd, InitrdBytes;
 } FDT_RESULT;
@@ -38,7 +39,8 @@ static int Overlap(uint64_t A, uint64_t N, uint64_t B, uint64_t M) {
 }
 static int Space(uint8_t C) { return C == ' ' || C == '\t' || C == '\n' || C == '\r'; }
 
-static int BootArgs(const uint8_t *P, uint32_t N, int *StockRecovery, int *StockCharging) {
+static int BootArgs(const uint8_t *P, uint32_t N, int *StockRecovery, int *StockCharging,
+                    const uint8_t **VideoArg) {
   // The exact stock marker is present in both captured ABL MNTParam and the
   // real Mi Recovery kernel cmdline. It must take priority over persistent
   // NEXT requests. Other recovery-looking names are not inferred.
@@ -46,10 +48,15 @@ static int BootArgs(const uint8_t *P, uint32_t N, int *StockRecovery, int *Stock
   static const char StockKey[] = "bootmonitor.bootmode";
   uint32_t I = 0, Seen = 0, StockSeen = 0;
   int ExplicitUefi = 0, StockValue = 0, ChargingValue = 0;
+  int Normal = 0, NullConsole = 0, Conflict = 0;
+  const uint8_t *Video = NULL;
   *StockRecovery = 0;
   *StockCharging = 0;
   if (!N || N > 16384 || P[N - 1]) return PIANO_SELECT_NORMAL;
-  for (I = 0; I + 1 < N; ++I) if (!P[I]) return PIANO_SELECT_NORMAL;
+  for (I = 0; I + 1 < N; ++I) {
+    if (!P[I]) return PIANO_SELECT_NORMAL;
+    if (P[I] < ' ' || P[I] > '~' || P[I] == '"') Conflict = 1;
+  }
   I = 0;
   while (I + 1 < N) {
     uint32_t Start, Length, K = sizeof(Key) - 1;
@@ -57,6 +64,18 @@ static int BootArgs(const uint8_t *P, uint32_t N, int *StockRecovery, int *Stock
     Start = I;
     while (I + 1 < N && !Space(P[I])) ++I;
     Length = I - Start;
+    uint32_t KeyLen = 0;
+    while (KeyLen < Length && P[Start + KeyLen] != '=') ++KeyLen;
+    if (Equal(P + Start, KeyLen, "video")) {
+      if (Video || !Equal(P + Start, Length, PIANO_VFB_ARG)) Conflict = 1;
+      Video = P + Start;
+    } else if (Equal(P + Start, KeyLen, "console")) {
+      if (NullConsole || !Equal(P + Start, Length, "console=ttynull")) Conflict = 1;
+      NullConsole = 1;
+    } else if (Equal(P + Start, KeyLen, "earlycon") || Equal(P + Start, KeyLen, "keep_bootcon") ||
+               Equal(P + Start, KeyLen, "keep-bootcon") || Equal(P + Start, KeyLen, "--")) {
+      Conflict = 1;
+    }
     if (Length >= K && Equal(P + Start, K, Key) && (Length == K || P[Start + K] == '=')) {
       ++Seen;
       ExplicitUefi = Length == K + 5 && P[Start + K] == '=' && Equal(P + Start + K + 1, 4, "uefi");
@@ -64,12 +83,14 @@ static int BootArgs(const uint8_t *P, uint32_t N, int *StockRecovery, int *Stock
     K = sizeof(StockKey) - 1;
     if (Length >= K && Equal(P + Start, K, StockKey) && (Length == K || P[Start + K] == '=')) {
       ++StockSeen;
+      Normal = Equal(P + Start, Length, "bootmonitor.bootmode=normal");
       StockValue = Length == K + 9 && P[Start + K] == '=' && Equal(P + Start + K + 1, 8, "recovery");
       ChargingValue = Length == K + 12 && P[Start + K] == '=' && Equal(P + Start + K + 1, 11, "poweroff_cg");
     }
   }
   *StockRecovery = StockSeen == 1 && StockValue;
   *StockCharging = StockSeen == 1 && ChargingValue;
+  if (N <= 2048 && StockSeen == 1 && Normal && NullConsole && !Conflict) *VideoArg = Video;
   return !*StockRecovery && !*StockCharging && Seen == 1 && ExplicitUefi ? PIANO_SELECT_RECOVERY : PIANO_SELECT_NORMAL;
 }
 
@@ -99,6 +120,9 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
     Cursor += 16;
   }
   if (Overlap(Reserve, Cursor - Reserve, Structure, StructureBytes) || Overlap(Reserve, Cursor - Reserve, Strings, StringBytes)) return R;
+  // An offset has a terminating NUL iff it precedes or points to the last
+  // NUL in the string table. Only measure names in nodes we actually use.
+  while (StringBytes && P[Strings + StringBytes - 1]) --StringBytes;
   Cursor = Structure; End = Structure + StructureBytes;
   while (Range(Cursor, 4, End)) {
     uint32_t Token = Be32(P + Cursor); Cursor += 4;
@@ -126,12 +150,19 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
       if (!Depth || !Range(Cursor, 8, End)) return R;
       Bytes = Be32(P + Cursor); NameOffset = Be32(P + Cursor + 4); Cursor += 8;
       if (NameOffset >= StringBytes || Bytes > End - Cursor) return R;
+      Value = P + Cursor;
+      Cursor = (Cursor + Bytes + 3) & ~3U;
+      if (Cursor > End) return R;
+      if (Kind[Depth - 1] != 1 && Kind[Depth - 1] != 3 && Kind[Depth - 1] != 5) continue;
       NameEnd = NameOffset;
       while (NameEnd < StringBytes && P[Strings + NameEnd]) ++NameEnd;
       if (NameEnd == StringBytes) return R;
-      Name = P + Strings + NameOffset; Value = P + Cursor;
+      Name = P + Strings + NameOffset;
       if (Depth == 2 && Kind[1] == 1) {
-        if (Equal(Name, NameEnd - NameOffset, "bootargs")) { ++Args; Mode = BootArgs(Value, Bytes, &StockRecovery, &StockCharging); }
+        if (Equal(Name, NameEnd - NameOffset, "bootargs")) {
+          ++Args;
+          Mode = BootArgs(Value, Bytes, &StockRecovery, &StockCharging, &R.VideoArg);
+        }
         else if (Equal(Name, NameEnd - NameOffset, "linux,initrd-start")) {
           if ((Bytes != 4 && Bytes != 8) || StartSeen++) return R;
           InitrdStart = Bytes == 8 ? Be64(Value) : Be32(Value);
@@ -141,7 +172,7 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
         }
       } else if (Depth == 3 && Kind[2] == 3 && Equal(Name, NameEnd - NameOffset, "reg")) {
         ++SplashRegs;
-        SplashReg = Bytes == 16 && Be64(Value) == 0xFC800000ULL && Be64(Value + 8) == 0x02B00000ULL;
+        SplashReg = Bytes == 16 && Be64(Value) == FRAME_BASE && Be64(Value + 8) == 0x02B00000ULL;
       } else if (Depth == 3 && Kind[2] == 5) {
         if (Equal(Name, NameEnd - NameOffset, "reg")) {
           static const uint32_t Expected[] = {0x0C42D000,0x4000,0x0C400000,0x3000,
@@ -155,9 +186,6 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
           ++Buses; Bus = Bytes == 4 && Be32(Value) == 0;
         }
       }
-      Cursor += Bytes;
-      if (Cursor > End - (3U & (0U - Cursor))) return R;
-      Cursor = (Cursor + 3) & ~3U;
     } else if (Token == 4) {
       continue;
     } else if (Token == 9) {
@@ -170,6 +198,7 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
   R.Mode = Chosen == 1 && Args == 1 ? Mode : PIANO_SELECT_NORMAL;
   R.StockRecovery = Chosen == 1 && Args == 1 && StockRecovery;
   R.StockCharging = Chosen == 1 && Args == 1 && StockCharging;
+  if (Chosen != 1 || Args != 1) R.VideoArg = NULL;
   R.Splash = Reserved == 1 && SplashNodes == 1 && SplashRegs == 1 && SplashReg;
   R.Keys = Controllers == 1 && ControllerRegs == 1 && Ees == 1 && Buses == 1 && ControllerReg && Ee && Bus;
   R.Initrd = InitrdStart; R.InitrdBytes = StartSeen ? InitrdEnd - InitrdStart : 0;
@@ -177,18 +206,6 @@ static FDT_RESULT Walk(const void *Pointer, size_t Available) {
 }
 
 int PianoBootSelectParseFdt(const void *Fdt, size_t Available) { return Walk(Fdt, Available).Mode; }
-int PianoBootSelectSplashFromFdt(const void *Fdt, size_t Available) { return Walk(Fdt, Available).Splash; }
-int PianoBootSelectKeysFromFdt(const void *Fdt, size_t Available) { return Walk(Fdt, Available).Keys; }
-int PianoEarlySplashAllowed(const void *Fdt) {
-  uint64_t Address = (uintptr_t)Fdt;
-  if ((Address & 7) || Address < KERNEL_FIRST || !Range(Address, 40, KERNEL_END)) return 0;
-  return Walk(Fdt, (size_t)(KERNEL_END - Address < PIANO_SELECT_MAX_FDT ? KERNEL_END - Address : PIANO_SELECT_MAX_FDT)).Splash;
-}
-int PianoEarlyKeysAllowed(const void *Fdt) {
-  uint64_t Address = (uintptr_t)Fdt;
-  if ((Address & 7) || Address < KERNEL_FIRST || !Range(Address, 40, KERNEL_END)) return 0;
-  return Walk(Fdt, (size_t)(KERNEL_END - Address < PIANO_SELECT_MAX_FDT ? KERNEL_END - Address : PIANO_SELECT_MAX_FDT)).Keys;
-}
 
 int PianoBootSelectMetadataValid(const PIANO_BOOT_SELECT_META *M, uint64_t SelectorBytes) {
   int64_t Target;
@@ -243,11 +260,8 @@ int PianoBootSelectEntry(const PIANO_BOOT_SELECT_META *M, const void *Fdt, uint6
   // the early picker so only a deliberate key choice can override Recovery.
   if(R.StockRecovery) {
     Trace(4,Base,Address);
-#if defined(__aarch64__) && defined(PIANO_EARLY_CHOOSER)
-    return PianoEarlyChoose(Fdt,PIANO_SELECT_NORMAL)?PIANO_SELECT_RECOVERY:PIANO_SELECT_NORMAL;
-#else
-    return PIANO_SELECT_NORMAL;
-#endif
+    return R.Splash && PianoEarlyChoose(PIANO_SELECT_NORMAL, R.Keys, NULL)
+        ? PIANO_SELECT_RECOVERY : PIANO_SELECT_NORMAL;
   }
   uint64_t Pages = (M->OriginalImageSize + 4095U) & ~4095ULL;
   if(Pages <= M->SelectorOffset && PIANO_BOOT_REQUEST_PAGES_BYTES <= M->SelectorOffset-Pages)
@@ -256,10 +270,12 @@ int PianoBootSelectEntry(const PIANO_BOOT_SELECT_META *M, const void *Fdt, uint6
   // Preserve the exact request target for the product policy. Consumption on
   // persistent storage remains a separate operation.
   unsigned Target = Requested ? Requested : R.Mode == PIANO_SELECT_RECOVERY ? PIANO_SELECT_RECOVERY : PIANO_SELECT_NORMAL;
-#if defined(__aarch64__) && defined(PIANO_EARLY_CHOOSER)
-  // This picker retains ABL's framebuffer and uses no EDK2 drivers. A choice
-  // is local to this boot; neither NEXT page nor any partition is written.
-  Target = PianoEarlyChoose(Fdt, Target);
-#endif
-  return (int)Target;
+  if (!R.Splash) return (int)Target;
+  PIANO_ANDROID_BOOT Android = {
+    .Image = (uint8_t *)(uintptr_t)Base,
+    .Span = (uint32_t)M->OriginalImageSize,
+    .Entry = 4 + ((M->OriginalCode1 & 0x03FFFFFFU) << 2),
+    .VideoArg = (uint8_t *)R.VideoArg,
+  };
+  return (int)PianoEarlyChoose(Target, R.Keys, R.VideoArg ? &Android : NULL);
 }

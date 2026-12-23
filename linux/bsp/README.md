@@ -21,7 +21,12 @@ Goodix 的设备访问和状态目录由 `piano-device-config` 的 fprintd 配�
 
 `usr/lib/piano/bluetooth-address.py` 由现有无线初始化脚本运行一次，只为缺少地址的板载控制器读取原厂 persist。原厂地址不可用时使用 SoC 型号与序列号派生稳定地址；已配置的控制器直接跳过。该程序使用标准 Bluetooth MGMT，不增加常驻服务，也不写原厂分区。Python 和挂载工具由发行版配方声明，手工刷写通用 ESP 不再需要预先填写地址。
 
-UCM 打开四路扬声器，PipeWire 的普通立体声流使用标准 `simple` 混音将左右各复制到同侧两只扬声器；日常界面只有一个输出。四路功放沿用原厂增益 235（−7.5 dB）。麦克风使用原生单声道 PCM，DMIC2/DEC0 提供信号，桌面输入为 MONO，默认数字增益为 +40 dB（`VA_DEC0 Volume=124`）。这份配置由 Debian、Nyarch 和 SteamOS 共用，没有额外虚拟音频设备。UCM 差异保存在 `patches/0001-ucm-piano-microphone-and-speakers.patch`，由 `piano-device-config` 安装。
+UCM 提供一个扬声器和一个麦克风。普通四声道拓扑由 PipeWire 的 `simple` 混音
+把左右声道各送到同侧两只扬声器。使用[原厂调音拓扑](#音频拓扑包)时，Dolby DAP
+将立体声渲染为四路外放。两只侧边麦克风分别采集左右声道，默认数字增益均为
++6 dB（`VA_DEC0 Volume` 和 `VA_DEC1 Volume` 均为 90）。Debian、Nyarch 和 SteamOS 共用这份 UCM，
+由 `piano-device-config` 安装，补丁见
+[`0001-ucm-piano-microphone-and-speakers.patch`](patches/0001-ucm-piano-microphone-and-speakers.patch)。
 
 不提取桌面/GDM/dconf、账号、machine-id、SSH、软件源、fstab/swapfile/userdata、qbootctl 写槽或固定 USB 地址策略。`80-drivers.rules` 会覆盖 systemd 同名规则并广泛禁止自动加载，因此未纳入；不能把这份配置包当作已经验证的完整 BSP。
 
@@ -59,14 +64,47 @@ Debian 默认 sid，Ubuntu 默认 noble，Arch Linux ARM 默认 rolling；Deepin
 和压缩版本的归属。未登记的旧文件按上面的迁移方法备份；发行版软件包已有
 同名文件时保留其归属。
 
-本地使用原厂杜比扬声器处理时，给 `./build.sh bsp package --audio-topology`
-加上 `--speaker-acdb /path/to/Mi_acdb_cal.acdb`。构建从匹配的 Piano 原厂 ACDB
-提取 95 项扬声器参数，加入 AudioReach 拓扑的 DAP 模块。立体声矩阵沿用国行和国际版
-`odm/etc/dolby/dax-default.xml` 的 `speaker` 模式 1，让左右声道分别送到同侧的两只扬声器。
-配套内核在播放准备时
-分批发送完整参数，最后启用处理。ALSA UCM 仍提供同一个扬声器，DAP 路径接收
-48 kHz 立体声并向 TDM 输出四路。普通拓扑没有这条路径时，UCM 使用原有四声道
-PCM。该配置适用于本地打包，原厂调音数据随输入提供。
+升级立体声录音时一并更新内核、`piano-device-config` 和 `piano-audio-topology`。
+公开拓扑提供双声道采集。使用原厂调音拓扑时，构建工具还从 ACDB 提取
+[普通录音的双麦处理、滤波、压缩和降噪参数](../../docs/devel/hardware/audio-clock.md)。
+
+使用原厂调音前，先更新 SunUEFI 和 Linux 内核。固件需要提供本机的
+[`foursemi-re25` 扬声器校准](../../docs/devel/linux/kernel.md#扬声器保护和反馈)。
+缺少这项校准时，配套内核会拒绝启动原厂调音通路。可重新安装公开的
+`piano-audio-topology` 包并重启，恢复普通四声道外放。
+
+从同一份小米平板 8 Pro 固件的 `odm/etc` 目录
+取出 `acdbdata/Mi/Mi_acdb_cal.acdb` 和 `dolby/dax-default.xml`。例如，把
+`odm` 放在 `build/` 下后，运行以下命令生成 Debian 包。
+
+```sh
+./build.sh bsp package --audio-topology --format deb --output build/speaker-package \
+  --speaker-acdb build/odm/etc/acdbdata/Mi/Mi_acdb_cal.acdb \
+  --speaker-dax build/odm/etc/dolby/dax-default.xml
+```
+
+构建时从 ACDB 提取 FourSemi 保护、反馈和 Dolby DAP 参数，再按原厂横屏播放时
+使用的 `speaker_spatializer_90` 和配置 4 设置四路 20 段均衡、动态压缩、高通、
+复数均衡系数和 HVRC 渲染参数。即使输入是双声道，原厂也使用模式 15 的
+48 个系数，将 12 路内部信号混合为四路外放。配套内核在播放准备时分批发送
+95 项 DAP 参数。此拓扑固定使用横屏配置，所有应用共用一套调音。
+
+WirePlumber 通过 PipeWire 的 `api.alsa.bind-ctls` 绑定 `DAP Playback Level`。
+它将直连扬声器的各条播放流左右声道音量与对应的输出音量相乘，选取当前
+最大值并换算为 1/16 dB。静音时保留上一次非零值。PipeWire 负责调整 PCM
+音量，DAP 用这个值调整处理效果。直接使用 ALSA 播放时没有会话音量信息，
+沿用最近一次设置，首次设置前使用 ACDB 初值。
+
+PipeWire 1.6.12 在写入绑定的 ALSA 控件后会重新协商播放格式。最后一条
+播放流退出时，WirePlumber 让内置扬声器立即关闭 PCM，避免下一次播放时
+对仍在运行的设备重新设置格式。下次打开时，驱动重新校验四路电阻并恢复
+最近一次设置的 DAP 电平。
+
+DAP 路径接收 48 kHz 立体声并向 TDM 输出四路。内核识别到配对的 FourSemi
+保护和反馈模块时，`amixer -c Pro info` 的 `Components` 中会出现
+`spk-prot:foursemi`。UCM 仅在这条通路上把四颗功放设为 243（−4.5 dB）。
+旧内核或没有保护模块的拓扑沿用 235（−7.5 dB）。公开包不包含原厂调音数据，
+使用四声道 PCM。
 
 ## 设备固件包
 

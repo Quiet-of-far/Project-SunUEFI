@@ -11,12 +11,12 @@
   "patches": [
     {
       "file": "../../0001-ucm-piano-microphone-and-speakers.patch",
-      "sha256": "580059664918d3620a99f8696b98e94ae21ccff068c5dfc075a51e8d622d7be8",
+      "sha256": "0dcf50d521974f2c19e8e1eae26a0a497b1a168ff4016548b4943f98f366144e",
       "license": "MIT; retain debian-piano source notices",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
-        "drop_when": "The selected upstream UCM must provide Piano's four-channel speaker PCM with all four amplifier gains, the mono DMIC2/DEC0 microphone route and gain, and jack-detected DisplayPort playback. Verify one physical speaker output and microphone, all speaker paths, microphone enable/disable and DP routing against the matching kernel/topology before replacing the BSP-derived HiFi.conf and its source diff together."
+        "drop_when": "The selected upstream UCM must provide Piano's four-channel speaker PCM with all four amplifier gains, the DMIC0 and DMIC2 stereo microphone routes and gains, and jack-detected DisplayPort playback. Verify one physical speaker output and microphone, all speaker paths, microphone enable/disable and DP routing against the matching kernel/topology before replacing the BSP-derived HiFi.conf and its source diff together."
       }
     },
     {

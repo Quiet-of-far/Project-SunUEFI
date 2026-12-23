@@ -63,6 +63,8 @@ CI_UNIT = (
     'test_overlay_cache.py',
     'test_piano_camera.py',
     'test_camera.py',
+    'test_audio_dap.py',
+    'test_audio_tuning.py',
     'test_bsp_package.py',
 )
 CI_NATIVE = (

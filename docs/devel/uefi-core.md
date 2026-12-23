@@ -1,6 +1,6 @@
 # UEFI 产品核心实现
 
-本项目维护唯一的 UEFI 产品核心，编译生成产物 `artifacts/product/PianoUEFI-product.img`。合体 BOOT、`fastboot boot` 临时启动以及系统安装工具使用同一份核心，不再维护多套测试固件。
+本项目维护唯一的 UEFI 产品核心，编译生成产物 `artifacts/product/SunUEFI-piano.img`。合体 BOOT、`fastboot boot` 临时启动以及系统安装工具使用同一份核心，不再维护多套测试固件。
 
 ## 固件构建与组装
 

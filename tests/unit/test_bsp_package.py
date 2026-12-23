@@ -48,6 +48,7 @@ class BspPackageTests(unittest.TestCase):
         for name in report['payload_files']:
             self.assertFalse(any(token in name for token in ('fstab', 'ssh', 'machine-id', 'gdm3', '80-drivers', 'libinput')))
         self.assertIn('etc/wireplumber/wireplumber.conf.d/50-piano-audio.conf', report['payload_files'])
+        self.assertIn('usr/share/wireplumber/scripts/dap-playback-level.lua', report['payload_files'])
         self.assertNotIn('etc/wireplumber/wireplumber.conf.d/50-piano-camera.conf', report['payload_files'])
         self.assertIn(DMA_HEAP_RULE, report['payload_files'])
         self.assertIn(FPRINTD_DROP_IN, report['payload_files'])
@@ -119,10 +120,15 @@ class BspPackageTests(unittest.TestCase):
                     self.assertEqual(patch_id(ROOT / derived['path'], verbatim=True),
                                      (derived['patch_id'],), derived['scope'])
         hifi = self.base / 'rootfs/overlay/usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf'
-        self.assertIn(b"VA DMIC MUX0' DMIC2", hifi.read_bytes())
-        self.assertIn(b'CaptureChannels 1', hifi.read_bytes())
+        self.assertIn(b'CaptureChannels 2', hifi.read_bytes())
+        for decimator, microphone in enumerate((0, 2)):
+            self.assertIn(f"VA DMIC MUX{decimator}' DMIC{microphone}".encode(), hifi.read_bytes())
+            self.assertIn(f"VA_AIF1_CAP Mixer DEC{decimator}' 1".encode(), hifi.read_bytes())
+        self.assertIn(b'SpeakerGain 235', hifi.read_bytes())
+        self.assertIn(b'Needle "spk-prot:foursemi"', hifi.read_bytes())
+        self.assertIn(b'True.Define.SpeakerGain 243', hifi.read_bytes())
         for position in ('Top Left', 'Top Right', 'Bottom Left', 'Bottom Right'):
-            self.assertIn(f"{position} Amp Volume' 235".encode(), hifi.read_bytes())
+            self.assertIn(f"{position} Amp Volume' ${{var:SpeakerGain}}".encode(), hifi.read_bytes())
 
     def test_dpkg_file_owner_and_unowned_existing_file_conflicts(self):
         root = self.base / 'guest'
@@ -179,7 +185,8 @@ class BspPackageTests(unittest.TestCase):
             self.assertTrue(member.issym())
             self.assertEqual(member.linkname, '../../Qualcomm/sm8750/Xiaomi-Pad-8-Pro/Xiaomi-Pad-8-Pro.conf')
             hifi = archive.extractfile('./usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf').read()
-            self.assertIn(b"VA_DEC0 Volume' 124", hifi)
+            for channel in (0, 1):
+                self.assertIn(f"VA_DEC{channel} Volume' 90".encode(), hifi)
         self.assertIn(hashlib.sha256((work / 'payload.tar').read_bytes()).hexdigest(),
                       recipe.read_text())
 
@@ -599,6 +606,13 @@ class BspPackageTests(unittest.TestCase):
                     bsp.build(args)
                 self.assertFalse(args.output.exists())
 
+    def test_local_speaker_tuning_needs_both_stock_files_and_the_topology(self):
+        for option in ('--speaker-acdb', '--speaker-dax'):
+            with self.subTest(option=option), self.assertRaisesRegex(ValueError, 'together'):
+                bsp.build(self.args('inspect', '--audio-topology', option, 'file'))
+        with self.assertRaisesRegex(ValueError, 'require --audio-topology'):
+            bsp.build(self.args('inspect', '--speaker-acdb', 'acdb', '--speaker-dax', 'xml'))
+
     @unittest.skipUnless(TOPOLOGY_TOOLS and TOPOLOGY_SOURCES and shutil.which('dpkg-deb'),
                          'pinned AudioReach sources and Debian build tools required')
     def test_real_audio_topology_deb_contains_only_pinned_topology_and_license(self):
@@ -610,7 +624,8 @@ class BspPackageTests(unittest.TestCase):
         self.assertEqual(report['component'], 'audio-topology')
         self.assertTrue(report['public_distribution'])
         self.assertFalse(report['conflict_check']['performed'])
-        self.assertEqual(artifact.name, 'piano-audio-topology_0.1.0+sunuefi.10.1_all.deb')
+        version = bsp.read_json(bsp.BSP / 'manifest.json')['version']
+        self.assertEqual(artifact.name, f'piano-audio-topology_{version}+sunuefi.10.1_all.deb')
         self.assertEqual(report['depends'], [])
         name = 'usr/lib/firmware/qcom/sm8750/Xiaomi Pad 8 Pro-tplg.bin'
         self.assertEqual(set(report['payload_files']), {name})

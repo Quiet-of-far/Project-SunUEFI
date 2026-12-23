@@ -172,7 +172,7 @@ jobs:
         run: |
           mkdir -p artifacts/downloads/kernel
           sudo tar -C artifacts/kernels/release -cJf artifacts/downloads/kernel/kernel.tar.xz \
-            Image System.map config manifest.json modules
+            Image board.dtb System.map config manifest.json modules
           sha256sum artifacts/downloads/kernel/kernel.tar.xz > artifacts/downloads/kernel/SHA256SUMS
       - name: Kernel and matching modules
         if: matrix.target == 'linux' || matrix.target == 'arch-niri'
@@ -203,8 +203,8 @@ jobs:
           if [ -f artifacts/android/manifest.json ]; then
             cp artifacts/android/SunUEFI-Piano-*.zip artifacts/downloads/module/
           fi
-          if [ -f artifacts/product/PianoUEFI-product.img ]; then
-            cp artifacts/product/PianoUEFI-product.img artifacts/downloads/uefi/SunUEFI-UEFI-Fastboot.img
+          if [ -f artifacts/product/SunUEFI-piano.img ]; then
+            cp artifacts/product/SunUEFI-piano.img artifacts/downloads/uefi/SunUEFI-UEFI-Fastboot.img
             cp uefi/components/product-support/Library/ConsoleScale/OFL.txt artifacts/downloads/uefi/
           fi
           if [ -f artifacts/fastboot-sparse/manifest.json ]; then

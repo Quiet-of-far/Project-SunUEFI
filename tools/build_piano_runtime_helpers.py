@@ -80,22 +80,26 @@ def tree_files(folder):return {p.relative_to(folder).as_posix():sha(p)for p in s
 def tree_digest(rows):return hashlib.sha256(json.dumps(rows,sort_keys=True).encode()).hexdigest()
 
 
-def build_topology(public, macros, destination, env=None, speaker_acdb=None):
+def build_topology(public, macros, destination, env=None, speaker_acdb=None, speaker_dax=None):
+    if (speaker_acdb is None) != (speaker_dax is None):
+        raise ValueError('Supply both Mi_acdb_cal.acdb and dax-default.xml for speaker tuning')
     policy=json.loads((ROOT/'config/release.json').read_text())['audio_topology']
     source=ROOT/policy['source']
     config=destination/'piano.conf'
     target=destination/TOPOLOGY_PATH
     target.parent.mkdir(parents=True,exist_ok=True)
-    command=['m4']
+    command=['m4','-I',destination]
+    board=public/'topology/Xiaomi-Pad-8-Pro.m4'
+    board_source=audio_dap.stereo_capture(board.read_bytes())
     expected=policy['sha256']
     if speaker_acdb is not None:
         dap=policy['speaker_dap']
-        board=public/'topology/Xiaomi-Pad-8-Pro.m4'
-        (destination/board.name).write_bytes(audio_dap.add_speaker_route(board.read_bytes(), ROOT/dap['source']))
-        command += ['-D', f'PIANO_DAP_INSTANCE={dap["instance"]}', '-I', destination]
-        audio_dap.write_calibration(speaker_acdb, destination/'speaker-dap-config.bin', dap)
+        board_source=audio_dap.calibrated_routes(board_source, ROOT/dap['source'])
+        command += ['-D', f'PIANO_DAP_INSTANCE={dap["instance"]}', '-I', source.parent]
+        audio_dap.write_calibration(speaker_acdb, destination/'speaker-dap-config.bin', dap, speaker_dax)
         expected=dap['sha256']
         env={**(os.environ if env is None else env), 'ALSA_CONFIG_TPLG': str(destination.resolve())}
+    (destination/board.name).write_bytes(board_source)
     command += ['-I', public/'topology', '-I', macros, source]
     topology = subprocess.run(
         command, stdout=subprocess.PIPE, env=env, check=True,
