@@ -52,6 +52,59 @@ class MesaTests(unittest.TestCase):
         self.assertTrue(data['source']['url'].startswith(data['source']['repository'][:-4]))
         self.assertFalse((mesa.ROOT / 'patches/mesa/26.2.6/series.json').exists())
 
+    def test_source_archive_falls_back_on_rate_limit_and_reuses_verified_mirror(self):
+        payload = b'verified mirror archive'
+        digest = hashlib.sha256(payload).hexdigest()
+        with (archive_server([(429, b'', 0)]) as (official, official_calls),
+              archive_server([(200, payload, len(payload))]) as (mirror, mirror_calls),
+              tempfile.TemporaryDirectory() as temporary,
+              patch.object(mesa, 'ROOT', Path(temporary)),
+              patch.object(mesa, 'policy', return_value={'source': {
+                  'url': official, 'sha256': 'a' * 64, 'size': 1,
+                  'mirror': {'url': mirror, 'sha256': digest, 'size': len(payload)}}}),
+              patch.object(mesa.time, 'sleep')):
+            archive = mesa.source_archive()
+            self.assertEqual(archive.name, 'mesa-mirror.tar.gz')
+            self.assertEqual(archive.read_bytes(), payload)
+            self.assertEqual(mesa.source_archive(), archive)
+            self.assertEqual(len(official_calls), 3)
+            self.assertEqual(len(mirror_calls), 1)
+            archive.write_bytes(b'corrupt cache')
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                mesa.source_archive()
+            self.assertEqual(len(mirror_calls), 1)
+
+    def test_wayland_protocols_mirror_preserves_upstream_checksum(self):
+        payload = b'wayland source'
+        digest = hashlib.sha256(payload).hexdigest()
+        with (archive_server([(429, b'', 0)]) as (official, official_calls),
+              archive_server([(200, payload, len(payload))]) as (mirror, mirror_calls),
+              tempfile.TemporaryDirectory() as temporary,
+              patch.object(mesa, 'ROOT', Path(temporary)),
+              patch.object(mesa, 'policy', return_value={
+                  'wayland_protocols_mirror': {'url': mirror, 'sha256': digest}}),
+              patch.object(mesa.time, 'sleep')):
+            wrap = {'source_filename': 'wayland.tar.xz', 'source_hash': digest,
+                    'source_url': official}
+            archive = mesa.wayland_protocols_archive(wrap)
+            self.assertEqual(archive.read_bytes(), payload)
+            self.assertEqual(mesa.wayland_protocols_archive(wrap), archive)
+            self.assertEqual(len(official_calls), 3)
+            self.assertEqual(len(mirror_calls), 1)
+
+    def test_source_archive_rejects_corrupt_official_bytes_without_fallback(self):
+        with (archive_server([(200, b'bad', 3)]) as (official, official_calls),
+              archive_server([(200, b'mirror', 6)]) as (mirror, mirror_calls),
+              tempfile.TemporaryDirectory() as temporary,
+              patch.object(mesa, 'ROOT', Path(temporary)),
+              patch.object(mesa, 'policy', return_value={'source': {
+                  'url': official, 'sha256': 'a' * 64, 'size': 3,
+                  'mirror': {'url': mirror, 'sha256': 'b' * 64, 'size': 6}}})):
+            with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                mesa.source_archive()
+            self.assertEqual(len(official_calls), 1)
+            self.assertEqual(mirror_calls, [])
+
     def test_height_alignment_is_shared_by_every_mesa_target(self):
         series = json.loads((mesa.ROOT / mesa.policy()['patch_series']).read_text())
         self.assertTrue(set(DISTROS) <= set(series['targets']))

@@ -50,13 +50,12 @@ def recipe(output, steamos=False):
                             'libdisplay-info systemd-libs vulkan-icd-loader xcb-util-keysyms '
                             'libclc clang libpng python spirv-llvm-translator)')
     if not steamos:
-        source = mesa.policy()['source']
         with tarfile.open(mesa.source_archive()) as archive:
             wrap = configparser.ConfigParser()
             wrap.read_string(archive.extractfile(
-                'mesa-' + source['commit'] + '/subprojects/wayland-protocols.wrap').read().decode())
+                mesa.source_prefix(archive) + '/subprojects/wayland-protocols.wrap').read().decode())
         wrap = wrap['wrap-file']
-        dependency = mesa.download(wrap['source_url'], output / wrap['source_filename'], wrap['source_hash'])
+        dependency = mesa.wayland_protocols_archive(wrap, output)
         before, prepare = text.rsplit('\nprepare() {\n', 1)
         body, closing = prepare.rsplit('\n}', 1)
         text = before + '\nsource+=("' + dependency.name + '")\nsha256sums+=(' + wrap['source_hash'] + ')\n'
@@ -158,7 +157,6 @@ def install_cached(root, output):
 
 def validate(root, work, output):
     """Inspect actual package ELF and configured features before removing objects."""
-    source = mesa.policy()['source']
     candidates = [path for path in (work / 'src').glob('mesa-*') if path.is_dir()]
     if len(candidates) != 1:
         raise ValueError('Native Mesa build has an ambiguous prepared source tree')
@@ -171,7 +169,7 @@ def validate(root, work, output):
     changed = mesa.patched_source_hashes(patches)
     source_files = 0
     with tarfile.open(mesa.source_archive()) as archive:
-        prefix = 'mesa-' + source['commit'] + '/'
+        prefix = mesa.source_prefix(archive) + '/'
         for member in archive:
             if not member.isfile():
                 continue

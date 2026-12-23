@@ -6,9 +6,14 @@
     "version": "27.0.0-devel",
     "url": "https://gitlab.freedesktop.org/mesa/mesa/-/archive/d4d193a299525fa9b417120746bcd7f8af8b8407/mesa-d4d193a299525fa9b417120746bcd7f8af8b8407.tar.gz",
     "size": 46274614,
-    "sha256": "bea4ecf8793291d81efb7c1b2a0570dd918cd9ffbfd82c024f1ad8ed0f0f2d63"
+    "sha256": "bea4ecf8793291d81efb7c1b2a0570dd918cd9ffbfd82c024f1ad8ed0f0f2d63",
+    "mirror": {
+      "url": "https://codeload.github.com/chaotic-cx/mesa-mirror/tar.gz/d4d193a299525fa9b417120746bcd7f8af8b8407",
+      "size": 46280059,
+      "sha256": "a63b490e54fd42b01b1d01fde305535ea031014d64eaab5b433e3935d2588669"
+    }
   },
-  "source_verification": "Official Mesa GitLab commit and HTTPS archive; pinned SHA256. The development commit has no release signature.",
+  "source_verification": "Official Mesa GitLab commit and HTTPS archive; pinned SHA256. The development commit has no release signature. The pinned GitHub mirror archive has identical relative paths, file contents, types, permissions and symlink targets to the official archive.",
   "patch_series": "patches/mesa/27.0/series.json",
   "debian": {
     "recipe": {
@@ -31,5 +36,9 @@
     "recipe_sha256": "e05a38b199da12bd6d747d83cd34a5fbf89105f27d8e5b3ceef07a3bd13aff29",
     "package_version": "27.0.0_devel.gitd4d193a29952",
     "package_release": "5"
+  },
+  "wayland_protocols_mirror": {
+    "url": "https://deb.debian.org/debian/pool/main/w/wayland-protocols/wayland-protocols_1.50.orig.tar.xz",
+    "sha256": "4460c20cfcf68b994a5ee206ed15fc19ad312f16c96075186e83b0e3f4aa48a5"
   }
 }

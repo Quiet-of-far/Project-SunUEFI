@@ -87,6 +87,30 @@ jobs:
           key: ccache-${{ runner.arch }}-${{ env.SUNUEFI_BUILD_TARGET }}-${{ github.sha }}
           restore-keys: |
             ccache-${{ runner.arch }}-${{ env.SUNUEFI_BUILD_TARGET }}-
+      - name: Restore pinned Mesa source archives
+        if: matrix.target == 'arch-niri'
+        id: mesa-source
+        uses: actions/cache/restore@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            build/source-cache/mesa-27/mesa.tar.gz
+            build/source-cache/mesa-27/mesa-mirror.tar.gz
+            build/source-cache/mesa-27/wayland-protocols-1.50.tar.xz
+            build/source-cache/mesa-27/venus-protocol-v1.1.3.tar.gz
+          key: mesa-source-${{ hashFiles('config/mesa.json') }}
+      - name: Verify or download pinned Mesa source
+        if: matrix.target == 'arch-niri'
+        run: PYTHONPATH=tools python3 -c 'from build import mesa; print(mesa.prefetch_arch_sources())'
+      - name: Save verified Mesa source archive
+        if: matrix.target == 'arch-niri' && steps.mesa-source.outputs.cache-hit != 'true'
+        uses: actions/cache/save@caa296126883cff596d87d8935842f9db880ef25 # v5
+        with:
+          path: |
+            build/source-cache/mesa-27/mesa.tar.gz
+            build/source-cache/mesa-27/mesa-mirror.tar.gz
+            build/source-cache/mesa-27/wayland-protocols-1.50.tar.xz
+            build/source-cache/mesa-27/venus-protocol-v1.1.3.tar.gz
+          key: ${{ steps.mesa-source.outputs.cache-primary-key }}
       - name: Reuse the matching kernel and external-module build files
         if: matrix.target != 'uefi'
         uses: actions/cache@caa296126883cff596d87d8935842f9db880ef25 # v5

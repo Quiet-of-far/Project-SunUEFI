@@ -53,7 +53,6 @@ def patched_source_hashes(patches):
     if not patches:
         return {}
     patch_files = [ROOT / row['path'] for row in patches]
-    prefix = 'mesa-' + policy()['source']['commit'] + '/'
     with tempfile.TemporaryDirectory(prefix='mesa-patches-') as folder:
         expected = Path(folder)
         # git apply skips paths outside the working directory inside a checkout.
@@ -65,6 +64,7 @@ def patched_source_hashes(patches):
                 name = entry.split(b'\t', 2)[2]
                 files.update([name.decode()] if name else [next(entries).decode(), next(entries).decode()])
         with tarfile.open(source_archive()) as archive:
+            prefix = source_prefix(archive) + '/'
             for name in sorted(files):
                 try:
                     member = archive.getmember(prefix + name)
@@ -91,7 +91,8 @@ def arch_provenance(output, patches):
     data = policy()
     record = {'official_source': data['source'], 'config_sha256': package_build.sha(CONFIG),
               'producer_sha256': package_build.sha(__file__), 'native_recipe': data['arch'],
-              'recipe_sha256': package_build.sha(output / 'PKGBUILD'), 'patches': patches}
+              'recipe_sha256': package_build.sha(output / 'PKGBUILD'), 'patches': patches,
+              'source_archive_sha256': package_build.sha(output / 'mesa.tar.gz')}
     (output / 'SOURCE.json').write_text(json.dumps(record, indent=2) + '\n')
 
 
@@ -165,8 +166,25 @@ def copy_unchanged(source, destination):
 
 def source_archive():
     data = policy()['source']
-    return download(data['url'], ROOT / 'build/source-cache/mesa-27/mesa.tar.gz',
-                    data['sha256'], data['size'])
+    cache = ROOT / 'build/source-cache/mesa-27'
+    official = cache / 'mesa.tar.gz'
+    mirror = cache / 'mesa-mirror.tar.gz'
+    fallback = data['mirror']
+    # Reuse either verified archive. An integrity failure must remain fatal.
+    if official.is_file() or not mirror.is_file():
+        try:
+            return download(data['url'], official, data['sha256'], data['size'])
+        except OSError as error:
+            print(f'{error}; trying the pinned Mesa mirror.', flush=True)
+    return download(fallback['url'], mirror, fallback['sha256'], fallback['size'])
+
+
+def source_prefix(archive):
+    commit = policy()['source']['commit']
+    first = archive.getmembers()[0]
+    if first.isdir() and first.name in ('mesa-' + commit, 'mesa-mirror-' + commit):
+        return first.name
+    raise ValueError('Unexpected Mesa source archive layout')
 
 
 def subproject_archive(pin, output=None):
@@ -179,10 +197,40 @@ def subproject_archive(pin, output=None):
     return download(url, destination, pin['sha256'])
 
 
+def wayland_protocols_archive(wrap, output=None):
+    name, digest = wrap['source_filename'], wrap['source_hash']
+    cache = ROOT / 'build/source-cache/mesa-27' / name
+    destination = cache if output is None else output / name
+    if destination.is_file():
+        return download(wrap['source_url'], destination, digest)
+    try:
+        archive = download(wrap['source_url'], cache, digest)
+    except OSError:
+        mirror = policy()['wayland_protocols_mirror']
+        if digest != mirror['sha256']:
+            raise
+        archive = download(mirror['url'], cache, digest)
+    if destination != cache:
+        copy_unchanged(archive, destination)
+    return destination
+
+
+def prefetch_arch_sources():
+    archive = source_archive()
+    with tarfile.open(archive) as source:
+        wrap = configparser.ConfigParser()
+        wrap.read_string(source.extractfile(
+            source_prefix(source) + '/subprojects/wayland-protocols.wrap').read().decode())
+    wayland_protocols_archive(wrap['wrap-file'])
+    for pin in policy()['subprojects'].values():
+        subproject_archive(pin)
+    return archive
+
+
 def extract_source(destination):
     source = policy()['source']
     with tarfile.open(source_archive()) as archive:
-        prefix = 'mesa-' + source['commit']
+        prefix = source_prefix(archive)
         for member in archive.getmembers():
             if member.name == prefix:
                 continue
@@ -470,7 +518,7 @@ def arch_recipe(output, steamos=False):
     recipe = recipe.replace('device-select,intel-nullhw,overlay,screenshot,anti-lag,vram-report-limit',
                              'device-select,intel-nullhw,overlay,screenshot,vram-report-limit')
     recipe = recipe.replace('    _pick vkdevice $libdir/libVkLayer_MESA_anti_lag.so\n', '')
-    recipe += '\nsource=(mesa.tar.gz)\nsha256sums=(' + data['source']['sha256'] + ')\n'
+    recipe += '\nsource=(mesa.tar.gz)\nsha256sums=(' + package_build.sha(archive) + ')\n'
     recipe += 'b2sums=(' + hashlib.blake2b(archive.read_bytes()).hexdigest() + ')\n'
     with tarfile.open(archive) as source:
         for member in source.getmembers():
@@ -486,10 +534,12 @@ def arch_recipe(output, steamos=False):
             recipe += 'sha256sums+=(' + row['source_hash'] + ')\n'
             recipe += 'b2sums+=(' + hashlib.blake2b(dependency.read_bytes()).hexdigest() + ')\n'
             recipe += 'noextract+=("' + dependency.name + '")\n'
-    prepare = 'prepare() {\n  mv "mesa-' + data['source']['commit'] + '" "mesa-$_pkgver"\n'
+    with tarfile.open(archive) as source:
+        root_name = source_prefix(source)
+    prepare = 'prepare() {\n  mv "' + root_name + '" "mesa-$_pkgver"\n'
     for name, pin in data.get('subprojects', {}).items():
         with tarfile.open(archive) as source:
-            wrap_text = source.extractfile('mesa-' + data['source']['commit'] + '/subprojects/' + name + '.wrap').read().decode()
+            wrap_text = source.extractfile(source_prefix(source) + '/subprojects/' + name + '.wrap').read().decode()
         wrap_config = configparser.ConfigParser()
         wrap_config.read_string(wrap_text)
         subarchive = subproject_archive(pin, output)
@@ -510,11 +560,11 @@ def arch_recipe(output, steamos=False):
         arch_provenance(output, patches)
         return output
     with tarfile.open(archive) as source:
-        text = source.extractfile('mesa-' + data['source']['commit'] + '/subprojects/wayland-protocols.wrap').read().decode()
+        text = source.extractfile(source_prefix(source) + '/subprojects/wayland-protocols.wrap').read().decode()
     protocols = configparser.ConfigParser()
     protocols.read_string(text)
     wrap = protocols['wrap-file']
-    download(wrap['source_url'], output / wrap['source_filename'], wrap['source_hash'])
+    wayland_protocols_archive(wrap, output)
     recipe += '\nsource+=("' + wrap['source_filename'] + '")\n'
     recipe += 'sha256sums+=(' + wrap['source_hash'] + ')\n'
     recipe += 'b2sums+=(' + hashlib.blake2b((output / wrap['source_filename']).read_bytes()).hexdigest() + ')\n'
