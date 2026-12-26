@@ -42,6 +42,9 @@ PORTABLE = (
 
 CI_UNIT = (
     'test_acpi_tables.py',
+    'test_android_language.py',
+    'test_wifi_address.py',
+    'test_simpleinit_language.py',
     'test_boot_options.py',
     'test_build_input.py',
     'test_product_core.py',

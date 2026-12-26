@@ -6,9 +6,11 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
+import tempfile
 import urllib.request
 
-from build_chroot import bind_devices, pacman_build_config, remove_pacman_sockets, stop_helpers
+from build_chroot import bind_devices, pacman_build_config, remove_pacman_sockets, run_logged, stop_helpers
 from rootfs.common import digest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -69,6 +71,7 @@ def guest_environment(root):
             ['chroot', root, 'pacman', '-S', '--help'], text=True)
         sandbox_args = ['--disable-sandbox'] if '--disable-sandbox' in help_text else []
         def guest(args, **kwargs):
+            install = args[:2] == ['pacman', '-S']
             if args[0] == 'pacman':
                 # The build may run under QEMU or an older device kernel
                 # without Landlock. Do not change the installed policy.
@@ -78,11 +81,18 @@ def guest_environment(root):
             # /dev. Give each command its own process namespace so those
             # descendants cannot outlive the command and pin the build mounts.
             # systemd must still treat PID 1 in this namespace as a build chroot.
-            return run(['unshare', '--pid', '--fork', '--kill-child',
-                        '--mount-proc=' + str(root / 'proc'),
-                        'chroot', root, '/usr/bin/env',
-                        'SYSTEMD_OFFLINE=1', 'SYSTEMD_IN_CHROOT=1',
-                        'PATH=/usr/bin:/usr/sbin:/bin:/sbin', *args], **kwargs)
+            command = ['unshare', '--pid', '--fork', '--kill-child',
+                       '--mount-proc=' + str(root / 'proc'),
+                       'chroot', root, '/usr/bin/env',
+                       'SYSTEMD_OFFLINE=1', 'SYSTEMD_IN_CHROOT=1',
+                       'PATH=/usr/bin:/usr/sbin:/bin:/sbin', *args]
+            if not install or kwargs:
+                return run(command, **kwargs)
+            with tempfile.TemporaryDirectory() as directory:
+                log = Path(directory) / 'pacman.log'
+                result = run_logged(command, log, retry_downloads=True)
+                sys.stdout.write(log.read_text(errors='replace'))
+                return result
 
         yield guest
     finally:

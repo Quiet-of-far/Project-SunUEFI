@@ -6,7 +6,7 @@
 
 维护者使用小米平板 8 Pro（`piano`，型号 `25091RP04C`，SM8750P，16 GB 内存），原厂系统为 Android 17／HyperOS 4（`OS4.0.6.0.XPYCNXM`），Bootloader 已解锁。Linux 按原厂引导程序传来的标识选择 BOE／CSOT 面板，见[面板选择](devel/hardware/panel-selection.md)。合体 BOOT 支持国行和国际版 Piano。
 
-Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（ext4 系统分区）。镜像共用 Linux 7.3.10、设备支持包和固件；系统分区首次启动会自动扩展到分区容量。系统和桌面选项见[快速上手](user/getting-started.md#选一个系统)。
+Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（ext4 系统分区）。镜像共用 Linux 7.3.11、设备支持包和固件；系统分区首次启动会自动扩展到分区容量。系统和桌面选项见[快速上手](user/getting-started.md#选一个系统)。
 
 ## 启动与安装
 
@@ -30,7 +30,7 @@ Linux 使用独立的 `sunuefi_esp`（FAT32 启动分区）和 `sunuefi_root`（
 | UEFI 存储 | 提供标准 BlockIO 读写和 ESP 文件访问。扫描只读取 GPT，不自动写盘；明确的刷写请求只操作指定目标 |
 | 交接与退出 | 启动 Linux 前清理 USB、UFS、时钟与 SMMU，无法确认安全时拒绝交接 |
 | 显示 | 合体 BOOT 进入 UEFI 后可显示菜单；延后原厂 ClockDxe 的 CESTA/media 和 DCD 启动初始化，保留继承的显示状态。见[显示定位](devel/boot/uefi-display.md) |
-| 菜单 / Setup / Shell | SimpleInit 菜单、TianoCore 中文设置页面与四倍字号可用；音量键移动、电源键确认、双音量键返回可用，见[设置页面](devel/boot/uefi-console.md)；Shell 尚未完成实机验证 |
+| 菜单 / Setup / Shell | SimpleInit 菜单、TianoCore 设置页面与四倍字号可用，默认中文，安装引导助手后跟随 Android 显示中文或英文，也可在固件设置中更改；音量键移动、电源键确认、双音量键返回可用，见[设置页面](devel/boot/uefi-console.md)；Shell 尚未完成实机验证 |
 | Y700 四代触屏 | NT36536 的单指菜单点击、滑动可用，见[驱动说明](devel/hardware/y700-touch.md) |
 | Piano 触屏、键盘、USB Host | 固件设置中的官方键盘输入已确认，触屏能读取数据帧。点按、触控板及 USB 主机还需设备操作确认。菜单保留音量键与电源键 |
 | UEFI Fastboot | 在菜单、固件设置和 Shell 中运行，提供日志、截图、读取、暂存、刷写和重启。已在启动分区验证 raw／sparse 写入与读回。命令见 [UEFI Fastboot](user/fastboot.md) |

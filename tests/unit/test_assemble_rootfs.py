@@ -9,6 +9,7 @@ import sys
 import subprocess
 import tarfile
 import tempfile
+import time
 import unittest
 from unittest.mock import patch
 
@@ -47,7 +48,7 @@ class AssembleTests(unittest.TestCase):
             with self.subTest(diagnostic=diagnostic, fail_count=fail_count):
                 count.unlink(missing_ok=True)
                 args = [sys.executable, '-c', script, count, diagnostic, str(fail_count)]
-                with patch.object(tool.time, 'sleep') as sleep, patch.object(sys, 'stderr', io.StringIO()):
+                with patch.object(time, 'sleep') as sleep, patch.object(sys, 'stderr', io.StringIO()):
                     if expected > fail_count:
                         tool.run_logged(args, log, retry_downloads=True)
                     else:
@@ -65,7 +66,7 @@ class AssembleTests(unittest.TestCase):
             ' "Errors occurred, no packages were upgraded.") if sys.argv[1] == "-Syu" '
             'else print(sys.argv[1])'
         )
-        with patch.object(tool.time, 'sleep'), patch.object(sys, 'stderr', io.StringIO()):
+        with patch.object(time, 'sleep'), patch.object(sys, 'stderr', io.StringIO()):
             tool.run_logged([sys.executable, '-c', script, '-Syu'], log, retry_downloads=True)
         self.assertEqual(log.read_text().splitlines()[-1], '-Syyu')
 

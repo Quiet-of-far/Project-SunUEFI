@@ -318,7 +318,7 @@ FS19xx 功放停止／暂停的修复已独立上机验证；PCM 停止时的控
 
 UART 空闲修复前，蓝牙已开启且没有连接设备时，HCI QCA 的 IBS 收、发均为睡眠态，软件时钟请求均已撤销。实际 GENI UART `898000.qcom,qup_uart` 仍处于 `active`，运行时 PM 引用为 1，`gcc_qupv3_wrap2_s6_clk` 的准备和使能计数各为 1，普通互联两条路径仍申请 25,000／25,000 和 8,000／8,000 kB/s。临时通过 BlueZ 关闭蓝牙后，UART 挂起，两项时钟计数和全部上述带宽请求归零；随后恢复蓝牙开启。该对照已确认常驻资源请求，但没有完成有效的前后功率窗口。
 
-原厂 `msm_geni_serial` 会按蓝牙 IBS 的实际时钟票启停串行引擎，关闭前等待未完成的传输，RX 睡眠时切换到 GPIO27 的下降沿唤醒路径，恢复后接收真实 `0xfd` 唤醒字节。主线 HCI QCA 目前的串口时钟开关函数没有实现；GENI startup 和 serdev controller 仍各持有开启期间的运行时 PM 引用。直接设为 `auto` 或只添加唤醒 IRQ 都不能安全撤销这些引用。修复让 HCI QCA 在收、发两侧 IBS 均已睡眠且传输真正结束时，通过 serdev 和 GENI 的协商接口释放开启期间的引用；GPIO27 触发后恢复 UART，接收对端实际重发的唤醒字节。[原厂 GENI UART](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/tty/serial/msm_geni_serial.c) · [主线 GENI UART](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/tty/serial/qcom_geni_serial.c?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd)
+原厂 `msm_geni_serial` 会按蓝牙 IBS 的实际时钟票启停串行引擎，关闭前等待未完成的传输，RX 睡眠时切换到 GPIO27 的下降沿唤醒路径，恢复后接收真实 `0xfd` 唤醒字节。主线 HCI QCA 目前的串口时钟开关函数没有实现；GENI startup 和 serdev controller 仍各持有开启期间的运行时 PM 引用。直接设为 `auto` 或只添加唤醒 IRQ 都不能安全撤销这些引用。修复让 HCI QCA 在收、发两侧 IBS 均已睡眠且传输真正结束时，通过 serdev 和 GENI 的协商接口释放开启期间的引用；GPIO27 触发后恢复 UART，接收对端实际重发的唤醒字节。接收方向以芯片发来的休眠通知为准，这需要 [PERI 配置](bluetooth.md#串口省电与-peri-配置)。[原厂 GENI UART](https://github.com/MiCode/Xiaomi_Kernel_OpenSource/blob/45fb9bd6ae5ba2942fc1d53e4b6b46ef76992f71/drivers/tty/serial/msm_geni_serial.c) · [主线 GENI UART](https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git/tree/drivers/tty/serial/qcom_geni_serial.c?id=d50d994bffa3c7c6db2d8bc4c5f0c55e3f46b0cd)
 
 独立启动包含这组修复的内核时，蓝牙保持开启。两次实际扫描均能从 UART 挂起状态恢复，扫描结束后 UART 运行时引用、S6 时钟以及两条互联请求均归零。平板在 UART 已挂起时保持临时 LE 广播，电脑发起实际连接；GPIO27 唤醒中断由 0 增至 1，平板收到 LE 连接和断开事件，之后 UART 再次挂起。电源关闭／开启和单次 serdev 解绑／重绑均恢复蓝牙，原配对列表未改变。拔线后 35 秒 RTC 深睡中，CXSD 和 DDR 分别驻留 34.389、34.391 秒；唤醒后 Wi-Fi 恢复、蓝牙再次扫描并回到 UART 挂起状态。无需关闭日常蓝牙即可释放这些资源。[GENI UART 空闲](../../../patches/linux/7.3/0628-LOCAL-serial-qcom-geni-negotiate-open-port-idle.patch) · [HCI QCA 协商](../../../patches/linux/7.3/0629-LOCAL-Bluetooth-hci_qca-negotiate-UART-idle.patch) · [实际设备树](../../../linux/dts/piano-bluetooth-uart.dtso)
 
@@ -338,7 +338,35 @@ GCC 中 Boot ROM AHB 和未启用调试串口的 S7 时钟没有设备树使用�
 
 USB 在线、GDM 自然熄屏的 20 秒窗口中，SensorProxy 四线程 CPU 时间及上下文切换均无增加；ADSP GLINK 中断增加 149 次，CDSP 无增长。电池供电、GDM 熄屏但未挂起的两次各 20 秒窗口，ADSP GLINK 中断增加 34、35 次，都对应 21 对 MCA 请求回复，没有其他传感器、音频或 FastRPC 数据包。因此不能把 ADSP 的通信计数全归给桌面传感器。
 
-两次测试中的键盘 WN8030 记录表明，仍有正常的 12 秒供电维持工作：熄屏时每次工作后 21.5 ms 内发生 3 次 MCU 和 10 次 SE6 I²C 中断，后一次测试中，熄屏的 20 秒与亮屏 28 秒均增加 6／20 次；后一窗软件连接状态 1、背光码 30、I²C 活动 629 ms。整机挂起时工作已停止。原厂配置另有亮屏 20 秒／熄屏 1 秒的空闲时限，使用 GPIO3 睡眠和 GPIO95 独立唤醒，并随显示切换发送 0x25 供电命令及保留熄屏输入帧。尚不能取消现有供电工作或直接复制原厂时限。
+#### 磁吸键盘与 WN8030 的空闲休眠
+
+Piano 的[键盘驱动](../../../patches/linux/7.3/0747-LOCAL-hid-nanosic-let-the-piano-keyboard-and-bridge-sleep-between-transfers.patch)
+让键盘固件自行休眠，用运行时 PM 控制桥接芯片 WN8030。
+[设备树](../../../patches/linux/7.3/0748-LOCAL-arm64-dts-qcom-sm8750-piano-enable-keyboard-sleep-and-wake.patch)
+指定内屏、数据就绪引脚和唤醒能力。驱动跟随内屏开关发送 `0x25`，亮屏空闲
+20 秒后拉低 GPIO3。熄屏完成时就让控制器休眠，熄屏后的通信使用 1 秒空闲延时。
+控制器休眠期间，键盘和触控板仍保持注册。
+
+收发前，驱动拉高 GPIO3，等待 GPIO97 就绪。熄屏后，驱动等内屏和键盘
+都醒来再更新背光和指示灯、按需启用触控板。GPIO97 的首帧直接交给 HID，
+无需等待键盘报告已醒。GPIO95 可请求系统唤醒，一次按键可产生多次脉冲，
+控制器重启也会触发它，因此驱动不把脉冲转换成按键。
+
+合盖时，即使键盘已经应答熄屏命令，触控板仍可能每隔约 15 ms 上报一帧
+`0x19`，导致 GPIO97 中断打断 `deep` 挂起。驱动从 `gpio-keys`
+[单独接收合盖事件](../../../patches/linux/7.3/0351-EXTERNAL-hid-nanosic-wn8030-match-standalone-lid-switches.patch)。
+只要键盘还醒着，驱动就会在挂起前发送 `0x21=0` 关闭触控板，即使内屏
+已经熄灭。键盘已经睡着时，驱动等它醒来再按当时的开合状态设置触控板。
+
+键盘已睡、控制器也已休眠时，熄屏不再发送 `0x25=0`。显示驱动在挂起准备阶段
+关闭内屏。如果这时发送命令，控制器会重新启动，约 5 秒后再次上报连接状态，
+GPIO97 中断随即唤醒刚睡着的平板。电池供电时，保持亮屏、键盘闲置 20 秒以上
+再挂起，原驱动 4 次分别只睡了 4.0 至 4.3 秒，跳过这条命令后 5 次均由 RTC
+闹钟唤醒，最长一次睡了 90 秒。
+
+保留键盘唤醒功能，实测首次合盖时 CX 和 DDR 各关断约 16.47 秒。
+RTC 唤醒并亮屏后保持合盖，触控板没有持续上报。再次挂起时 CX 和 DDR
+各关断约 19.20 秒。开盖亮屏后，驱动发送 `0x21=1`，触控板恢复输入。
 
 独立键盘正确性修复已经核对 OS4.0.6.0.XPYCNXM 的原厂实际 `.ko`：0xA2 报文 bit0 为物理连接，bit1 为独立供电，所以 0x02 应报告拔出。修复前 Linux 要求两位都为零；恢复路径与 IRQ 拔出还有无锁检查／排工作的竞争。两项改动分别按 Piano bit0 处理断开（Sheng 原逻辑不变）和在原有连接锁下检查、排工作。1024 个源级组合及竞争测试通过，原版、第一项和联合 ARM64 模块、导入与 BTF 均验证。实机专项验证仍须区分真实物理插拔、实际供电工作和首次输入。[OTA](https://cdnorg.d.miui.com/OS4.0.6.0.XPYCNXM/piano-ota_full-OS4.0.6.0.XPYCNXM-user-17.0-96dbee09b8.zip)
 

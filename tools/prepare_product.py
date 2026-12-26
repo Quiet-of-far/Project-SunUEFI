@@ -45,8 +45,10 @@ SOURCE_NAMES=(
 PRODUCT_COMPONENTS={
     'board-identity':('PianoBluetoothAddress.c','PianoBluetoothAddress.h',
                       'PianoFactoryNvmem.c','PianoFactoryNvmem.h',
-                      'PianoSpeakerCalibration.c','PianoSpeakerCalibration.h'),
+                      'PianoSpeakerCalibration.c','PianoSpeakerCalibration.h',
+                      'PianoWifiAddress.c','PianoWifiAddress.h'),
     'rtc':('PianoRtcOffset.c','PianoRtcOffset.h'),
+    'language':('PianoAndroidLanguage.c','PianoAndroidLanguage.h'),
     'nv':('PianoNvFile.c','PianoNvFile.h'),
     'reset':('PianoReset.c','PianoReset.h'),
     'ext4':('PianoStorageIo.h','PianoStorageIo.inc','PianoExt4.h'),
@@ -451,6 +453,7 @@ def core_inf():
   gEfiLoadFileProtocolGuid
   gEfiLoadFile2ProtocolGuid
   gEfiWatchdogTimerArchProtocolGuid
+  gEdkiiPlatformSpecificResetHandlerProtocolGuid
   gEfiPartitionInfoProtocolGuid
   gEfiPciIoProtocolGuid
   gEfiSimpleFileSystemProtocolGuid

@@ -12,6 +12,7 @@
 #include <Uefi.h>
 #include <Protocol/SimpleTextIn.h>
 #include <Protocol/SimpleTextOut.h>
+#include "../../uefi/core/Protocol/PianoProductRuntime.h"
 #define ASSERT(x) assert(x)
 #define ASSERT_EFI_ERROR(x) assert(!EFI_ERROR(x))
 #define DEBUG_CODE(x) do{x}while(0)
@@ -35,17 +36,6 @@
 #define STR_GEN_PROBLEM 0
 #define EFI_OS_INDICATIONS_SUPPORT_VARIABLE_NAME L"OsIndicationsSupported"
 #define EFI_OS_INDICATIONS_VARIABLE_NAME L"OsIndications"
-#define PIANO_PRODUCT_PUMP_APP 4
-#define PIANO_PRODUCT_ACTION_NONE 0
-#define PIANO_PRODUCT_ACTION_SIMPLEINIT 1
-#define PIANO_PRODUCT_ACTION_SETUP 2
-#define PIANO_PRODUCT_ACTION_SHELL 3
-#define PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE 7
-#define PIANO_PRODUCT_RESET_NORMAL 0
-#define PIANO_PRODUCT_RESET_SHUTDOWN 1
-#define PIANO_PRODUCT_RESET_RECOVERY 2
-#define PIANO_PRODUCT_RESET_BOOTLOADER 3
-#define PIANO_PRODUCT_RESET_EDL 4
 
 EFI_BOOT_SERVICES *gBS;
 EFI_SYSTEM_TABLE *gST;
@@ -186,7 +176,7 @@ static VOID EfiBootManagerBoot(EFI_BOOT_MANAGER_LOAD_OPTION *Option){
 static EFI_STATUS PianoProductRequestReboot(VOID){++reboot_requests;if(!enabled)return EFI_UNSUPPORTED;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
 static EFI_STATUS PianoProductRequestReset(UINT32 target){reset_target=target;return PianoProductRequestReboot();}
 static EFI_STATUS PianoProductRequestContinue(VOID){++continue_requests;if(!enabled)return EFI_UNSUPPORTED;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
-static VOID msgbox_alert(CONST char *message,...){assert(!strcmp(message,"未能重启，请稍后重试。"));++message_errors;}
+static VOID msgbox_alert(CONST char *message,...){assert(!strcmp(message,"Restart failed, please try again."));++message_errors;}
 #define MAX_STRING_LEN 100
 #define ERET(e) do{errno=(e);return -1;}while(0)
 enum reboot_cmd{REBOOT_HALT,REBOOT_POWEROFF,REBOOT_RESTART,REBOOT_COLD,REBOOT_WARM,REBOOT_RECOVERY,REBOOT_FASTBOOT,REBOOT_EDL,REBOOT_DATA};
@@ -197,7 +187,7 @@ static UINTN AsciiStrLen(CONST char *s){return strlen(s);}
 static char *confd_get_string_base(CONST char *key,CONST char *item,VOID *fallback){return NULL;}
 static VOID confd_save_file(VOID *path){++config_saves;}
 static VOID tlog_warn(CONST char *message){++reboot_warnings;}
-static EFI_STATUS PianoProductRequestNavigation(UINT32 a){assert((a>=1&&a<=3)||a==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE);++navigation_requests;navigation_action=a;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
+static EFI_STATUS PianoProductRequestNavigation(UINT32 a){assert((a>=1&&a<=3)||a==PIANO_PRODUCT_ACTION_REQUEST_BOOT_STABLE||a==PIANO_PRODUCT_ACTION_ANDROID_BOOT);++navigation_requests;navigation_action=a;if(request_failure)return EFI_ACCESS_DENIED;pending=TRUE;return EFI_SUCCESS;}
 static struct initial_cfg{bool valid;boot_config cfg;VOID *args;}initial_cfgs[]={{.valid=false}};
 static boot_config created_entries[4];
 static int boot_create_config(boot_config *cfg,VOID *data){assert(entry_count<4);created_entries[entry_count++]=*cfg;return 0;}
@@ -351,6 +341,7 @@ int main(VOID){
   strcpy(item.cfg.ident,"setup");bootmenu_boot(&bm);assert(navigation_action==2&&navigation_requests==2&&gui_exits==2&&!legacy_boots&&!native_resets);
   strcpy(item.cfg.ident,"shell");bootmenu_boot(&bm);assert(navigation_action==3&&navigation_requests==3&&gui_exits==3&&!legacy_boots&&!native_resets);
   strcpy(item.cfg.ident,"continue");bootmenu_boot(&bm);assert(continue_requests==1&&gui_exits==4&&!legacy_boots&&!native_resets);
+  reset(TRUE);strcpy(item.cfg.ident,"android");bootmenu_boot(&bm);assert(navigation_action==PIANO_PRODUCT_ACTION_ANDROID_BOOT&&navigation_requests==1&&gui_exits==1&&!legacy_boots&&!native_resets);
   reset(TRUE);request_failure=TRUE;strcpy(item.cfg.ident,"continue");bootmenu_boot(&bm);assert(continue_requests==1&&message_errors==1&&!gui_exits&&!legacy_boots&&!native_resets);
   reset(TRUE);request_failure=TRUE;strcpy(item.cfg.ident,"setup");bootmenu_boot(&bm);assert(navigation_requests==1&&!gui_exits&&!legacy_boots&&!native_resets);
   reset(FALSE);boot_init_configs();assert(!entry_count);bootmenu_boot(&bm);assert(legacy_boots==1&&!navigation_requests&&!gui_exits);

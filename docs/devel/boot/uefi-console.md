@@ -21,7 +21,9 @@ SimpleInit 提供触摸尺寸的图形菜单；TianoCore 设置页面使用 UEFI
 
 * `uefi/components/product-support/Library/ConsoleScale/`：缩放和中文翻译。
 * `tools/prepare_product_console.py`、`tools/prepare_product_ui.py`：在构建副本生成字形并接入 GraphicsConsole。
-* `tools/prepare_gui_profile.py`：默认语言。
+* `tools/prepare_gui_profile.py`：默认语言和“显示语言”的选项。
+* `uefi/components/language/`：导入 Android 的语言。
+* `uefi/components/simple-init/piano_language.c`、`uefi/components/simple-init/zh_CN.po`：SimpleInit 读取界面语言和产品文字的中文翻译。
 * `uefi/core/PianoKeys.c`：标准按键设备与映射。
 
 合体 BOOT 的实机检查确认四倍字号、常用菜单中文、音量键移动、电源键确认
@@ -235,14 +237,35 @@ UKI 内含内核、initramfs、DTB 和参数，systemd-stub 调用 Linux EFI stu
 任何文件：目录由固件创建，修改后的设置由 SimpleInit 自动保存。
 静态配置里的默认值不会整份复制到用户文件。
 
-默认中文、横屏、DPI 600，开启动画；菜单显示后无操作五秒自动启动，
+菜单语言取自 UEFI 变量 `PlatformLang`：`zh-CN` 显示中文，其他值显示英文，
+读不到该变量时显示中文。在固件设置首页的“显示语言”中更改，新语言与其他
+UEFI 变量一起保存在 persist；从固件设置返回时 SimpleInit 重新启动并再次读取。
+“显示语言”只有简体中文和英文。SimpleInit 自带的语言页面只影响当次运行，
+不写 `PlatformLang`，所以产品中隐藏了它。旧变量 `Lang` 和 `LangCodes`
+已由 UEFI 规范废弃，固件不再同步它们。
+
+引导助手把 Android 的语言写入 `persist/sunuefi/android-language`，内容只有
+五个字节：`zh-CN` 或 `en-US`。核心恢复变量后读取它，把新值写入 `PlatformLang`，
+并在变量 `AndroidLanguage` 中记下已导入的值。文件内容不变就不再导入，
+所以用户在固件设置中选择的语言会一直保留，直到 Android 写入另一种语言。
+文件缺失或内容无效时，`PlatformLang` 保持不变。写入时机和语言对应关系见
+[引导助手](android-module.md#使用)。
+
+启动提示和失败页面使用同一个设置。`PianoProductCore.c` 传入英文文字，
+中文翻译在 `PianoProductBootLog.c` 的 `mMessages` 表中。核心在恢复 UEFI 变量后
+读取语言，每次离开菜单时再读一次。变量恢复之前还不知道用户的选择，
+此时出错（例如存储初始化失败）会同时显示中文和英文。
+
+默认横屏、DPI 600，开启动画；菜单显示后无操作五秒自动启动，
 按键、触摸或滚动取消自动启动。“启动 Linux”排在
 第一项并默认选中；Windows 沿用扫描 `EFI/Microsoft/Boot/bootmgfw.efi`
 的方式发现。菜单保留从文件启动、固件设置、UEFI Shell、文件管理器和
 通用工具。菜单内的 Linux、设置、Shell 与重启动作交给同一个驻留核心处理，
 不会为每个页面重新创建 USB 或存储服务。
 
-菜单顺序使用 `boot.configs.<入口>.order` 整数。
+菜单顺序使用 `boot.configs.<入口>.order` 整数。入口的 `desc` 是英文 gettext
+消息 ID，中文翻译在 `uefi/components/simple-init/zh_CN.po`，构建时排在上游
+SimpleInit 中文目录之前合并。
 `tools/prepare_simpleinit.py` 负责配置与保存路径，
 `tools/prepare_product_ui.py` 负责动作分发和上游 EFI 文件扫描适配。
 文件系统 URL 使用完整设备路径，查找对应 SimpleFileSystem，不把父磁盘
@@ -254,6 +277,7 @@ SimpleInit 设置与 UEFI 变量分开保存：
 
 ```text
 persist/sunuefi/
+├── android-language
 ├── simpleinit.uefi.cfg
 ├── nvram-a.bin
 └── nvram-b.bin
@@ -266,8 +290,16 @@ CRC32 和两个交替副本；刷新后独立读回比较，再使用新的序�
 Services 后不再访问 UFS，NV 写入返回不支持；带认证属性的 Secure Boot
 变量不通过这个普通文件后端持久化。
 
-ext4 驱动用固定的 lwext4 源码读取变量文件、`persist/bluetooth/.bt_nv.bin`
-和 `persist/time/ats_2`。只允许创建项目目录并写入两个变量文件，写入还会更新
+ext4 驱动用固定的 lwext4 源码读取变量文件、`persist/sunuefi/android-language`、
+`persist/bluetooth/.bt_nv.bin`、`persist/time/ats_2`、
+`persist/wlan/wlan_mac.bin` 和 `persist/audio/fsalgo_rdc.bin`。
+`wlan_mac.bin` 是一行 `wlan0=` 加十二位十六进制的原厂 Wi-Fi 地址，用法见
+[内核与调度配置](../linux/kernel.md)。最后一个文件保存本机四个
+扬声器在 25 °C 的直流电阻，每个值是 32 位小端 Q12 数据。固件保留原厂声道顺序，
+通过设备树中 `qcom,q6apm-lpass-dais` 节点的只读 NVMEM 单元 `foursemi-re25`
+交给 Linux。文件缺失、长度不等于 16 字节或设备树空间不足时，固件跳过该单元，继续启动。
+
+ext4 驱动只允许创建项目目录并写入两个变量文件，写入还会更新
 必要的 ext4 元数据。发现卷需要恢复时只读挂载，变量修改留在内存中，日志由
 Android 恢复。ext4 驱动在产品核心内部访问 UFS，UEFI 应用只能经文件接口写入
 变量快照。标准 Block I/O 和 Fastboot 不提供原厂 `persist` 的原始写入。
@@ -292,8 +324,16 @@ lwext4 的固定来源在 [`config/uefi-ext4.json`](../../../config/uefi-ext4.js
 “电源与重启”提供关机、普通重启、Recovery、Bootloader 和 EDL（9008）。
 动作先在菜单中登记。界面退出后，驻留核心保存设置、关闭文件系统，并完成存储、
 输入、USB 和显示资源的安全退出。`ExitBootServices` 成功后才调用 `ResetSystem`。
-Shell 的 `reset` 和 `drvcfg` 发出的重启请求也交给驻留核心。固件拒绝在交接前直接调用
-`ResetSystem` 的请求，退出启动服务后的系统重启继续使用标准接口。
+Shell 的 `reset` 和 `drvcfg` 也把重启请求交给驻留核心。由固件直接启动的 EFI 引导程序
+调用 `ResetSystem` 请求普通重启或关机时，固件先退出引导程序，再走同一套退出流程。
+
+在 systemd-boot 选择“Reboot Into Firmware Interface”会打开与 F12 相同的固件设置。
+临时启动的 SunUEFI 在整机重启后可能直接回到 Android，因此驻留核心在本次启动中打开设置。
+它只清除 `OsIndications` 中的 `BOOT_TO_FW_UI` 位，保留其他请求。启动时从变量文件
+读到这一请求，只有把清除结果写回成功后才打开设置，避免只读存储让设备每次都进入设置。
+
+通过 `Exit` 退出 systemd-boot 会跳过它关闭 ESP 根目录的步骤。如果随后 Fastboot
+因分区仍在使用而拒绝刷写 ESP，重启后直接在 SunUEFI 菜单刷写即可。
 
 Recovery／Bootloader 使用原厂设备树的 PMK8550 SDAM 重启原因字段；
 EDL 使用 TCSR／SCM 下载模式，代码位于 `uefi/components/reset/`。
