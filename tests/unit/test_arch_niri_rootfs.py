@@ -114,8 +114,15 @@ class ArchNiriTests(unittest.TestCase):
                 runtime.stage(bundle, root, include_camera=True)
             self.assertFalse((root / 'usr/lib/piano/piano-camerad').exists())
             manifest['runtime_files'][module] = manifest['runtime_files']['usr/lib/piano/piano-camerad']
+            auth = manifest['runtime_files'].pop('usr/libexec/xiaomi-keyboard-auth')
+            manifest_path.write_text(json.dumps(manifest))
+            with self.assertRaisesRegex(ValueError, 'missing=.*usr/libexec/xiaomi-keyboard-auth'):
+                runtime.stage(bundle, root, include_camera=True)
+            self.assertFalse((root / 'usr/lib/piano/piano-camerad').exists())
+            manifest['runtime_files']['usr/libexec/xiaomi-keyboard-auth'] = dict(auth, mode=0o755)
             manifest_path.write_text(json.dumps(manifest))
             runtime.stage(bundle, root, include_camera=True)
+        self.assertTrue((root / 'usr/libexec/xiaomi-keyboard-auth').stat().st_mode & 0o111)
         self.assertTrue(all((root / name).read_bytes() == blob.read_bytes() for name in camera))
 
     def test_mesa_upgrade_protection_preserves_other_pacman_configuration(self):

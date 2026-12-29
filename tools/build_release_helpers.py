@@ -35,6 +35,8 @@ def inputs_current(output):
                  *[ROOT / name for name in runtime.PEN_CALIBRATION_PATHS.values()]]
     return (
         record.get('producer', {}).get('sha256') == runtime.sha(Path(__file__))
+        and runtime.KEYBOARD_AUTH_PATH in record.get('runtime_files', {})
+        and record.get('keyboard_auth_inputs') == runtime.keyboard_auth_inputs()
         and all(pen.get('inputs', {}).get(str(path)) == runtime.sha(path)
                 for path in pen_paths)
         and record.get('fingerprint', {}).get('inputs')
@@ -102,6 +104,9 @@ def build(kernel, source, kernel_build, output, cc, sysroot, firmware_root=None)
     emulator = None if native else shutil.which('qemu-aarch64-static') or shutil.which('qemu-aarch64')
     if not native and not emulator:
         raise ValueError('AArch64 helper checks need qemu-aarch64 on this host')
+    keyboard_inputs = runtime.keyboard_auth_inputs()
+    linker_flags = ('-fuse-ld=lld',) if not native and 'clang' in Path(compiler).name else ()
+    files.update(runtime.build_keyboard_auth(output, flags, emulator, linker_flags=linker_flags))
     pen_files, pen_record = runtime.build_pen_core(
         output, flags, sysroot, emulator=emulator, kernel=identity,
         firmware_root=firmware_root)
@@ -142,6 +147,7 @@ def build(kernel, source, kernel_build, output, cc, sysroot, firmware_root=None)
         'public_commit': runtime.PUBLIC_COMMIT, 'runtime_files': files, 'pen_core': pen_record,
         'producer': {'file': 'tools/build_release_helpers.py', 'sha256': runtime.sha(Path(__file__))},
         'fingerprint': fingerprint, 'camera': camera_record,
+        'keyboard_auth_inputs': keyboard_inputs,
         'uapi_sha256': uapi_digest, 'uapi_source_commit': commit,
         'hardware_verified': False,
         'toolchain': {'compiler': compiler, 'compiler_sha256': runtime.sha(Path(compiler)),

@@ -237,7 +237,8 @@ def build(args):
     install_local_arch_bsp(root)
     stage_firmware(ROOT / policy['firmware']['components'], root, 'pacman')
     runtime = output / 'runtime'
-    if not (runtime / 'manifest.json').is_file():
+    from build_release_helpers import inputs_current
+    if not inputs_current(runtime):
         if runtime.exists():
             if not args.resume:
                 raise ValueError('Incomplete runtime build exists; inspect it and use --resume')

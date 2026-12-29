@@ -448,17 +448,40 @@ def build_touch_binary(output, cc_flags, uapi, source, pen_record, env=None, lin
     return row
 
 
+KEYBOARD_AUTH_PATH = 'usr/libexec/xiaomi-keyboard-auth'
+KEYBOARD_SOURCE = ROOT / 'linux/userspace/keyboard-auth'
+
+
+def keyboard_auth_inputs():
+    return {str(path): sha(path) for path in sorted(KEYBOARD_SOURCE.iterdir())
+            if path.name == 'Makefile' or path.suffix in ('.c', '.h')}
+
+
+def build_keyboard_auth(output, flags, emulator=None, *, env=None, linker_flags=()):
+    binary = output / Path(KEYBOARD_AUTH_PATH).name
+    subprocess.run(['make', '-C', KEYBOARD_SOURCE, 'OUT=' + str(output.resolve()),
+                    'CC=' + shlex.join(map(str, flags)),
+                    'LDFLAGS=' + shlex.join(['-static', *linker_flags])], env=env, check=True)
+    item = verify_elf(binary)
+    subprocess.run(([emulator] if emulator else []) + [binary, '--help'],
+                   capture_output=True, timeout=10, check=True)
+    item.update(file=binary.name, mode=0o755, help_no_device_access=True)
+    return {KEYBOARD_AUTH_PATH: item}
+
+
 def stage(output,destination,*,ram_boot=False,include_camera=False):
     if not destination.resolve().is_relative_to(ROOT/'build/distros'):raise ValueError('Stage only into a derived workspace distro')
     manifest=json.loads((output/'manifest.json').read_text());files=manifest['runtime_files'];release=manifest['kernel']['release']
     if not re.fullmatch(r'[a-zA-Z0-9_.+-]{1,128}',release):raise ValueError('Unsafe runtime kernel release')
-    expected={row[2]for row in PUBLIC_SOURCES.values()}|PEN_RUNTIME_PATHS|{'usr/libexec/xiaomi-keyboard-auth'}
+    expected={row[2]for row in PUBLIC_SOURCES.values()}|PEN_RUNTIME_PATHS|{KEYBOARD_AUTH_PATH}
     if ram_boot:
         expected.add((Path('usr/lib/firmware')/TOPOLOGY_PATH).as_posix())
     if ram_boot or include_camera:
         expected |= CAMERA_RUNTIME_PATHS
         expected.add(v4l2loopback.module_path(release).as_posix())
-    if set(files)!=expected:raise ValueError('Runtime bundle source/install paths differ from the exact contract')
+    if set(files) != expected:
+        raise ValueError('Runtime bundle source/install paths differ from the exact contract: '
+                         f'missing={sorted(expected - set(files))}, extra={sorted(set(files) - expected)}')
     if not(destination/'usr/lib/modules'/release/'kernel').is_dir():raise ValueError('Stage the matching full kernel module tree first')
     pen_input,_=pen_kernel_inputs(manifest['kernel'],destination)
     if manifest['pen_core'].get('input')!=pen_input:
@@ -537,15 +560,9 @@ def build(args):
     inputs[str(public/'scripts/build-topology.sh')]=sha(public/'scripts/build-topology.sh')
     inputs.update(identity['inputs']);output.mkdir(parents=True);log=output/'build.log';files={};commands=[]
     flags=[tools/'clang','--target=aarch64-linux-gnu','--sysroot='+str(sysroot),'--gcc-toolchain='+str(sysroot/'usr'),'-O2','-Wall','-Wextra','-Werror']
-    import shlex
-    keyboard = ROOT / 'linux/userspace/keyboard-auth'
-    for source_file in keyboard.iterdir():
-        if source_file.is_file():
-            inputs[str(source_file)] = sha(source_file)
-    run(['make', '-C', keyboard, 'OUT=' + str(output),
-         'CC=' + shlex.join(map(str, flags)), 'LDFLAGS=-static -fuse-ld=lld'], env, log)
-    auth = output / 'xiaomi-keyboard-auth'
-    files['usr/libexec/xiaomi-keyboard-auth'] = dict(verify_elf(auth), file=auth.name, mode=0o755)
+    keyboard_inputs = keyboard_auth_inputs()
+    files.update(build_keyboard_auth(output, flags, qemu, env=env, linker_flags=('-fuse-ld=lld',)))
+    inputs.update(keyboard_inputs)
     touch_source,touch_provenance=derive_touch_source(public,output)
     pen_files,pen_record=build_pen_core(
         output,flags,sysroot,env,qemu,kernel=identity,firmware_root=args.firmware_root)
