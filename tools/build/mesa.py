@@ -166,7 +166,7 @@ def copy_unchanged(source, destination):
 
 def source_archive():
     data = policy()['source']
-    cache = ROOT / 'build/source-cache/mesa-27'
+    cache = ROOT / 'build/source-cache/mesa-27' / data['sha256']
     official = cache / 'mesa.tar.gz'
     mirror = cache / 'mesa-mirror.tar.gz'
     fallback = data['mirror']
@@ -522,7 +522,7 @@ def arch_recipe(output, steamos=False):
     recipe += 'b2sums=(' + hashlib.blake2b(archive.read_bytes()).hexdigest() + ')\n'
     with tarfile.open(archive) as source:
         for member in source.getmembers():
-            if not member.name.endswith('-rs.wrap'):
+            if not member.name.endswith(('-rs.wrap', '/flatcc.wrap')):
                 continue
             wrap = configparser.ConfigParser()
             wrap.read_string(source.extractfile(member).read().decode())

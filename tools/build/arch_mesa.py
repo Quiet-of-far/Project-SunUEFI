@@ -16,12 +16,18 @@ from build import debian, mesa, overlay_release
 from desktop import package_build
 
 
+# Avoid experimental EarthQAIC and the unused Gallium D3D12 driver on ARM.
+GALLIUM_DRIVERS = ['r300', 'r600', 'radeonsi', 'crocus', 'v3d', 'vc4', 'freedreno',
+                   'etnaviv', 'i915', 'nouveau', 'svga', 'tegra', 'virgl', 'lima',
+                   'panfrost', 'llvmpipe', 'softpipe', 'iris', 'zink', 'asahi', 'rocket', 'ethosu']
+
+
 def recipe(output, steamos=False):
     output.mkdir(parents=True, exist_ok=True)
     cache = ROOT / 'build/source-cache/mesa-27'
     with tarfile.open(mesa.source_archive()) as archive:
         for member in archive:
-            if not member.name.endswith('-rs.wrap'):
+            if not member.name.endswith(('-rs.wrap', '/flatcc.wrap')):
                 continue
             wrap = configparser.ConfigParser()
             wrap.read_string(archive.extractfile(member).read().decode())
@@ -35,6 +41,10 @@ def recipe(output, steamos=False):
             mesa.copy_unchanged(dependency, output / dependency.name)
     mesa.arch_recipe(output, steamos)
     text = (output / 'PKGBUILD').read_text()
+    text = text.replace('  directx-headers\n', '  directx-headers\n  flatbuffers\n', 1)
+    text = text.replace('-D gallium-drivers=all', '-D gallium-drivers=' + ','.join(GALLIUM_DRIVERS))
+    text = text.replace('  meson install -C build --destdir "$pkgdir" --no-rebuild\n',
+                        '  meson install -C build --destdir "$pkgdir" --no-rebuild --skip-subprojects\n')
     text = text.replace('-D amdgpu-virtio=true', '-D amd-options=use-llvm,virtio')
     text = text.replace('  meson compile -C build\n',
                         '  meson compile -C build ${MAKEFLAGS:-}\n')
@@ -185,7 +195,7 @@ def validate(root, work, output):
     options = json.loads((work / 'src/build/meson-info/intro-buildoptions.json').read_text())
     options = {row['name']: row['value'] for row in options}
     expected = {
-        'gallium-drivers': 'all', 'gallium-rusticl': True, 'teflon': True,
+        'gallium-drivers': GALLIUM_DRIVERS, 'gallium-rusticl': True, 'teflon': True,
         'video-codecs': ['all'], 'html-docs': 'enabled',
         'vulkan-drivers': ['amd', 'intel', 'intel_hasvk', 'swrast', 'freedreno', 'panfrost',
                            'virtio', 'broadcom', 'imagination', 'microsoft-experimental',
@@ -193,7 +203,7 @@ def validate(root, work, output):
         'vulkan-layers': ['device-select', 'intel-nullhw', 'overlay', 'screenshot', 'vram-report-limit'],
     }
     for name, value in expected.items():
-        if options.get(name) != value and not (name == 'gallium-drivers' and options.get(name) == ['all']):
+        if options.get(name) != value:
             raise ValueError('Native Mesa package lost a configured feature: ' + name)
     bindings = work / 'src/build/src/panfrost/compiler/kraid/kraid_bindings.rs'
     declaration = re.search(r'pub fn fwrite\([\s\S]*?\) -> [^;]+;', bindings.read_text())

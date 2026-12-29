@@ -52,6 +52,17 @@ class MesaTests(unittest.TestCase):
         self.assertTrue(data['source']['url'].startswith(data['source']['repository'][:-4]))
         self.assertFalse((mesa.ROOT / 'patches/mesa/26.2.6/series.json').exists())
 
+    def test_source_cache_keeps_distinct_mesa_revisions(self):
+        with (archive_server([(200, b'old', 3), (200, b'new', 3)]) as (url, calls),
+              tempfile.TemporaryDirectory() as temporary,
+              patch.object(mesa, 'ROOT', Path(temporary))):
+            for payload in (b'old', b'new', b'old'):
+                source = {'url': url, 'sha256': hashlib.sha256(payload).hexdigest(),
+                          'size': len(payload), 'mirror': {}}
+                with patch.object(mesa, 'policy', return_value={'source': source}):
+                    self.assertEqual(mesa.source_archive().read_bytes(), payload)
+            self.assertEqual(len(calls), 2)
+
     def test_source_archive_falls_back_on_rate_limit_and_reuses_verified_mirror(self):
         payload = b'verified mirror archive'
         digest = hashlib.sha256(payload).hexdigest()
