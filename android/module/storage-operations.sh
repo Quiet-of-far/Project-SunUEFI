@@ -266,13 +266,84 @@ case "${1:-}" in
     case "$bytes" in ''|*[!0-9]*) echo '所选镜像容量无效。' >&2; exit 2 ;; esac
     [ "${#name_hex}" -le 510 ] || { echo '所选文件名过长。' >&2; exit 2; }
     lock; trap 'unlock' EXIT
-    "$NATIVE" select "$kind" "$name_hex" "$bytes"
+    select_json=$("$NATIVE" select "$kind" "$name_hex" "$bytes")
+    selected_file=$("$NATIVE" selected-path "$kind")
+    unpack_dir="$STATE/unpacked-$kind"
+    magic=$(od -An -v -tx1 -N4 "$selected_file" 2>/dev/null | tr -d ' \n' || true)
+    if [ "$magic" = 504b0304 ]; then
+      unzip_bin=
+      if command -v unzip >/dev/null 2>&1; then unzip_bin=unzip
+      elif [ -x /data/adb/ksu/bin/busybox ]; then unzip_bin='/data/adb/ksu/bin/busybox unzip'
+      elif [ -x /data/adb/magisk/busybox ]; then unzip_bin='/data/adb/magisk/busybox unzip'
+      fi
+      [ -n "$unzip_bin" ] || { echo '所选文件是 ZIP 压缩包，但系统缺少 unzip 工具，请先解压出 .img 镜像。' >&2; rm -f "$STATE/selected-$kind.bin"; exit 1; }
+      rm -rf "$unpack_dir"
+      mkdir -p "$unpack_dir"
+      chmod 700 "$unpack_dir"
+      current_zip=$selected_file
+      depth=0
+      extracted_img=
+      while [ "$depth" -lt 3 ]; do
+        entries=$($unzip_bin -Z1 "$current_zip" 2>/dev/null || $unzip_bin -l "$current_zip" | awk 'NR>3 && NF>=4 && $1 ~ /^[0-9]+$/ {print $4}')
+        entries=$(printf '%s\n' "$entries" | sed '/^$/d; /\/$/d')
+        count=$(printf '%s\n' "$entries" | sed '/^$/d' | wc -l | tr -d ' ')
+        [ "$count" = 1 ] || { echo 'ZIP 压缩包内必须只包含单个镜像或嵌套压缩包，请先手动解压。' >&2; rm -rf "$unpack_dir" "$STATE/selected-$kind.bin"; exit 1; }
+        entry=$entries
+        case "$entry" in /*|*..*|*/*|*\\*) echo 'ZIP 压缩包内文件名不安全，已拒绝解压。' >&2; rm -rf "$unpack_dir" "$STATE/selected-$kind.bin"; exit 1 ;; esac
+        case "$entry" in
+          *.img|*.IMG|*.raw|*.RAW|*.bin|*.BIN)
+            $unzip_bin -oq "$current_zip" "$entry" -d "$unpack_dir"
+            extracted_img="$unpack_dir/$entry"
+            break
+            ;;
+          *.zip|*.ZIP)
+            next_dir="$unpack_dir/nested-$depth"
+            mkdir -p "$next_dir"
+            $unzip_bin -oq "$current_zip" "$entry" -d "$next_dir"
+            current_zip="$next_dir/$entry"
+            depth=$((depth + 1))
+            ;;
+          *)
+            echo 'ZIP 压缩包内不是受支持的镜像文件（.img/.raw/.bin），请先手动解压或检查文件。' >&2
+            rm -rf "$unpack_dir" "$STATE/selected-$kind.bin"
+            exit 1
+            ;;
+        esac
+      done
+      rm -rf "$unpack_dir"/nested-*
+      [ -n "$extracted_img" ] && [ -f "$extracted_img" ] && [ ! -L "$extracted_img" ] || {
+        echo '未能从 ZIP 压缩包中提取到 .img 镜像文件。' >&2
+        rm -rf "$unpack_dir" "$STATE/selected-$kind.bin"
+        exit 1
+      }
+      select_json=$("$NATIVE" select-extracted "$kind" "$extracted_img")
+    else
+      rm -rf "$unpack_dir"
+    fi
+    printf '%s\n' "$select_json"
     ;;
   plan)
     operation=${2:-}; value=${3:-}
     images=
+    reserve_android=
+    valid_gib() {
+      case "$1" in ''|*[!0-9]*) return 1 ;; esac
+      [ "${#1}" -le 3 ] && [ "$1" -ge 16 ] && [ "$1" -le 768 ]
+    }
     case "$operation" in
-      create|resize) case "$value" in 32|64|128|256|512) ;; *) echo '请选择 32、64、128、256 或 512 GiB。' >&2; exit 2 ;; esac ;;
+      create)
+        case "$value" in
+          reserve-*)
+            reserve_android=${value#reserve-}
+            valid_gib "$reserve_android" || { echo 'Android 保留空间需为 16 到 768 GiB 之间的整数。' >&2; exit 2; }
+            value=0
+            ;;
+          *)
+            valid_gib "$value" || { echo 'Linux 容量需为 16 到 768 GiB 之间的整数。' >&2; exit 2; }
+            ;;
+        esac ;;
+      resize)
+        valid_gib "$value" || { echo 'root 目标容量需为 16 到 768 GiB 之间的整数。' >&2; exit 2; } ;;
       flash)
         images=${value:-both}
         case "$images" in esp|root|both) ;; *) echo '请选择本次更新的镜像。' >&2; exit 2 ;; esac
@@ -302,6 +373,10 @@ case "${1:-}" in
     fi
     if [ "$operation" = flash ]; then
       "$NATIVE" plan flash 0 "$STATE/$job.plan" --images "$images" > "$STATE/$job.description.json"
+    elif [ -n "$reserve_android" ] && [ -n "$section_bytes" ]; then
+      "$NATIVE" plan create 0 "$STATE/$job.plan" --userdata-section-bytes "$section_bytes" --reserve-android "$reserve_android" > "$STATE/$job.description.json"
+    elif [ -n "$reserve_android" ]; then
+      "$NATIVE" plan create 0 "$STATE/$job.plan" --reserve-android "$reserve_android" > "$STATE/$job.description.json"
     elif [ -n "$section_bytes" ]; then
       "$NATIVE" plan "$operation" "$value" "$STATE/$job.plan" --userdata-section-bytes "$section_bytes" > "$STATE/$job.description.json"
     else

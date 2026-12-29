@@ -15,27 +15,29 @@ HOST_PROCESSOR_BIND='AArch64' if platform.machine() in ('aarch64','arm64') else 
 TOOLCHAIN=Path(os.environ.get('SUNUEFI_TOOLCHAIN_ROOT',ROOT/'build/host-tools/usr'))
 BASE=ROOT/'upstream/Mu-Silicium/Mu_Basecore'
 sys.path.insert(0,str(ROOT/'tools'))
-from prepare_product_early_memory import prepare,sec_source,verify,source_inputs,EARLY_CORE_FILES
-from prepare_product import fix_product_low_heap
-import piano_vendor_inputs as vendor_inputs
+from prepare_product_early_memory import prepare,product_sec,verify,source_inputs,EARLY_CORE_FILES
+from prepare_product import PLATFORM, PREPARED_PLATFORM
 from test_product_low_memory import function
 from core_source import core_source
 
 
 class EarlyMemoryTests(unittest.TestCase):
+    def platform_fixture(self, directory):
+        target = Path(directory) / PREPARED_PLATFORM
+        shutil.copytree(ROOT / PLATFORM, target)
+        return target
+
     def source_fixture(self,directory):
         root=Path(directory)
         source=root/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec'
         shutil.copytree(ROOT/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec',source)
         shutil.copytree(ROOT/'uefi/handoff/early-memory',root/'uefi/handoff/early-memory')
+        shutil.copytree(ROOT/'patches/firmware',root/'patches/firmware')
         core=root/'uefi/core';core.mkdir(parents=True)
         for name in EARLY_CORE_FILES:shutil.copyfile(core_source(name, ROOT),core/name)
         shim=root/'uefi/handoff/bootshim/BootShim.S';shim.parent.mkdir(parents=True)
         shutil.copyfile(ROOT/'uefi/handoff/bootshim/BootShim.S',shim)
-        target=root/'product';target.mkdir()
-        (target/'pianoProduct.dsc').write_text('[Components]\n')
-        (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
-        return root,source,target
+        return root, source, self.platform_fixture(root)
 
     def test_footer_variations_prepare_and_full_source_hashes_remain_bound(self):
         for newline in ('\n','\r\n'):
@@ -47,6 +49,7 @@ class EarlyMemoryTests(unittest.TestCase):
                         footer='\n# Build annotation.\n \t\n'if path.suffix=='.inf'else '\n// Build annotation.\n/* Complete\n   independent footer. */\n \t\n'
                         path.write_bytes((text+footer).replace('\n',newline).encode())
                 record=prepare(root,target);self.assertTrue(verify(root,target,record))
+                self.assertTrue((target/'Sec/Sec.c').read_text().endswith('// Build annotation.\n/* Complete\n   independent footer. */\n \t\n'))
                 for name,digest in record['source_files'].items():
                     self.assertEqual(digest,hashlib.sha256((source/name).read_bytes()).hexdigest())
                 sec=source/'Sec.c';before=sec.read_bytes();sec.write_bytes(before+b'\n// Later annotation.\n')
@@ -73,7 +76,10 @@ class EarlyMemoryTests(unittest.TestCase):
                 path.write_bytes(before)
 
     def test_sec_boundary_call_count_and_order_changes_still_fail(self):
-        original=(ROOT/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec/Sec.c').read_text()
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root, source, target = self.source_fixture(directory.name)
+        original = (source / 'Sec.c').read_text()
         call='  Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);'
         publication='  PrePeiSetHobList (HobList);'
         for changed in (original.replace('// Locate "DXE Heap" Memory Region','// Changed memory boundary'),
@@ -81,16 +87,14 @@ class EarlyMemoryTests(unittest.TestCase):
                         original.replace(call,call+'\n'+call),
                         original.replace(call,'').replace(publication,call+'\n'+publication),
                         original.replace('#include "Sec.h"','#include "ChangedSec.h"')):
-            with self.subTest(changed=changed[-100:]),self.assertRaises(ValueError):sec_source(changed)
+            (source / 'Sec.c').write_text(changed)
+            with self.subTest(changed=changed[-100:]),self.assertRaises(ValueError):prepare(root, target)
 
     def test_actual_sec_observer_hob_path(self):
-        original=(ROOT/'uefi/platforms/pianoProbePkg/Library/MemoryMapLib/MemoryMapLib.c').read_text()
-        # Same board DTB that prepare_product passes to fix_product_low_heap
-        low,_=fix_product_low_heap(original,vendor_inputs.load(ROOT)['board_dtb'])
-        (ROOT/'build/product-low-memory-test.c').write_text(low)
-        source=(ROOT/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec/Sec.c').read_text()
+        inputs, _ = source_inputs(ROOT/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec')
+        source = inputs['Sec.c'].decode().replace('\r\n', '\n')
         old=function(source,'InitializeMemory').replace('InitializeMemory','PianoActualInitializeMemory')
-        product=sec_source(source)
+        product=product_sec(ROOT, inputs)['Sec.c'].decode()
         self.assertNotIn('ClearFrameBuffer',product)
         self.assertIn('PrintFirmwareVersion ();',product)
         new=function(product,'InitializeMemory').replace('InitializeMemory','PianoBoundInitializeMemory')
@@ -106,8 +110,6 @@ class EarlyMemoryTests(unittest.TestCase):
             (path/'PianoActualSecMemory.h').write_text(old)
             (path/'PianoActualDmaHeap.h').write_text(function((ROOT/'uefi/core/memory/PianoDma.c').read_text(),'Heap'))
             (path/'PianoBoundSecMemory.h').write_text(new)
-            (path/'PianoFrozenLowFixture.h').write_text(
-                (ROOT/'tests/native/PianoProductLowMemoryTest.c').read_text().replace('int main(void)','int PianoFrozenLowMain(void)',1))
             exe=path/'early'
             includes=[BASE/'MdePkg/Include',BASE/'MdePkg/Include'/HOST_PROCESSOR_BIND,BASE/'MdeModulePkg/Include',
                 BASE/'UefiCpuPkg/Include',BASE/'EmbeddedPkg/Include',
@@ -162,13 +164,18 @@ class EarlyMemoryTests(unittest.TestCase):
 
     def test_product_staging_and_drift_rejection(self):
         with tempfile.TemporaryDirectory(prefix='piano-sec-prep-')as directory:
-            target=Path(directory)/'product';target.mkdir()
-            (target/'pianoProduct.dsc').write_text('[Components]\n')
-            (target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
+            target = self.platform_fixture(directory)
             result=prepare(ROOT,target)
             self.assertTrue(verify(ROOT,target,result))
             self.assertFalse(result['high_ddr_published'])
-            self.assertEqual((target/'pianoProduct.fdf').read_text().count('  INF pianoProductPkg/Sec/Sec.inf'),1)
+            for name in ('pianoProduct.dsc', 'pianoProduct.fdf'):
+                path = target / name
+                original = (ROOT / PLATFORM / name).read_bytes()
+                self.assertEqual(path.read_bytes(), original)
+                path.write_bytes(original.replace(b'pianoProductPkg/Sec/Sec.inf', b'SiliciumPkg/Sec/Sec.inf'))
+                with self.subTest(platform=name), self.assertRaisesRegex(ValueError, 'SEC'):
+                    verify(ROOT, target, result)
+                path.write_bytes(original)
             self.assertEqual((target/'Sec/Sec.c').read_text().count('Status = MemoryPeim (UefiMemoryBase, UefiMemorySize);'),1)
             staged=target/'Sec/PianoSecRead32.S';raw=staged.read_bytes();staged.write_bytes(raw+b'\n// drift\n')
             with self.assertRaisesRegex(ValueError,'compiled copy stale'):verify(ROOT,target,result)
@@ -176,16 +183,14 @@ class EarlyMemoryTests(unittest.TestCase):
             bad={**result,'high_ddr_published':True}
             with self.assertRaisesRegex(ValueError,'record differs'):verify(ROOT,target,bad)
             with self.assertRaises(ValueError):prepare(ROOT,target)
-        original=(ROOT/'upstream/Mu-Silicium/Silicon/Silicium/SiliciumPkg/Sec/Sec.c').read_text()
-        self.assertEqual(sec_source(original+'\n'),sec_source(original)+'\n')
 
     def test_cold_dxe_sources_bound_and_verified_without_sec_link(self):
-        from prepare_product import core_inf
+        from core_source import PRODUCT_CORE_INF
         from prepare_product_early_memory import OBJECT_DXE_FILES,OBJECT_DXE_SOURCES
         with tempfile.TemporaryDirectory(prefix='piano-cold-flat-')as directory:
-            target=Path(directory);app=target/'Applications/ProductCore';app.mkdir(parents=True)
-            (app/'ProductCore.inf').write_text(core_inf())
-            (target/'pianoProduct.dsc').write_text('[Components]\n');(target/'pianoProduct.fdf').write_text('[FV]\n  INF SiliciumPkg/Sec/Sec.inf\n')
+            target = self.platform_fixture(directory)
+            app=target/'Applications/ProductCore';app.mkdir(parents=True)
+            shutil.copyfile(ROOT / PRODUCT_CORE_INF, app / 'ProductCore.inf')
             record=prepare(ROOT,target);self.assertTrue(verify(ROOT,target,record))
             shutil.copyfile(ROOT/'uefi/handoff/early-memory/PianoSmemRam.h',app/'PianoSmemRam.h')
             for name in OBJECT_DXE_SOURCES:

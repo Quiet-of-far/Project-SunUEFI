@@ -2,26 +2,23 @@
   "schema_version": 1,
   "targets": [
     "uefi",
-    "debian-gnome",
-    "debian-kde",
-    "nyarch-gnome",
-    "steamos"
+    "arch-niri"
   ],
   "patches": [
     {
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
-      "base_commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore.patch",
-      "sha256": "ddbf7513eba5148d10c9df7ff3392606914fd2f8b3fdbae67982dae9bfdc1035",
+      "sha256": "21a07ef3c55e7c0beea8291be7be268223d6fbc37c299a9ed7c8f14a64d002d5",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
-        "drop_when": "Replace this combined downstream integration only when Mu supplies the timer-frequency fallback, application-level event servicing, cancellable firmware UI and Shell, and current-application ExitBootServices validation. Verify navigation, reboot and DMA quiescence without the product hooks before removing their library dependencies."
+        "drop_when": "Replace this combined downstream integration only when Mu supplies the timer-frequency fallback, application-level event servicing and current-application ExitBootServices validation. Verify navigation, reboot and DMA quiescence without the product hooks before removing their library dependencies."
       }
     },
     {
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
-      "base_commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore/cfb9372/0002-usb-mass-storage-read-only.patch",
       "sha256": "cb94a186ef3cc40a430308abedbe05dc50571137184cd5a52de0253a04899ae0",
       "upstream": {
@@ -32,7 +29,7 @@
     },
     {
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
-      "base_commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore/cfb9372/0003-enumerate-empty-boot-order.patch",
       "sha256": "5db909639a2a793981ee2bfad55a006c3bcc8e8f297535bf84a33c989db67a5f",
       "upstream": {
@@ -43,7 +40,7 @@
     },
     {
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
-      "base_commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore/cfb9372/0004-enumerate-gpt-without-repair.patch",
       "sha256": "65a6bd5b1584acb5a5aaf36894419d4a8895dfdfc273902ec7e1d32b0c5c4dbe",
       "upstream": {
@@ -54,7 +51,7 @@
     },
     {
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
-      "base_commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore/cfb9372/0005-keep-open-fat-files-during-raw-write.patch",
       "sha256": "c347e0c3455a48e04ee82c58dac3053d8650756097f4ed2425aeded195ffaa75",
       "upstream": {
@@ -65,9 +62,9 @@
     },
     {
       "repository": "upstream/Mu-Silicium/Mu_Basecore",
-      "base_commit": "64f478939955e45faa632c160ae2a75a5ff7ef7f",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
       "patch": "mu-basecore/cfb9372/0006-align-arm64-linux-image.patch",
-      "sha256": "bc25609ea3e740e3b171291a48c6633c7e3767e087e0c25805ac6b8b68a994e9",
+      "sha256": "6652f7f2861307d29f1d06c3b51d10ceabdbd987f9adccc08de404d4f7698b76",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -75,10 +72,45 @@
       }
     },
     {
+      "repository": "upstream/Mu-Silicium/Mu_Basecore",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
+      "component": "product-ui",
+      "patch": "mu-basecore/64f4789/0001-product-ui.patch",
+      "sha256": "d3874dc3317296cadd3fc38ea624a0e58dd048481f483f7383ab659be9def9b4",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Drop once the firmware UI and Shell support cooperative exit, console scaling and product boot selection without downstream changes."
+      }
+    },
+    {
+      "repository": "upstream/Mu-Silicium/Mu_Basecore",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
+      "patch": "mu-basecore/e6a6ed8/0001-notify-variable-store.patch",
+      "sha256": "00e031b875f49b3970b6ce2814d0cd25d85001f8c8002dbcb3b244bd97450f67",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove once VariableRuntimeDxe supports change notifications and boot-only writes with the file-backed variable store."
+      }
+    },
+    {
+      "repository": "upstream/Mu-Silicium/Mu_Basecore",
+      "base_commit": "e6a6ed8c952a8562f220365c5a45259b2b105657",
+      "component": "product-ui",
+      "patch": "mu-basecore/e6a6ed8/0002-setup-zh-cn.patch",
+      "sha256": "3ac2d6beff7638589494e55a13224312a0dd3975b967fc98e8fdc21b5cddfb92",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when Mu ships Simplified Chinese for Setup and the form display engine."
+      }
+    },
+    {
       "repository": "upstream/Mu-Silicium",
-      "base_commit": "8471e47f5248ebbffc2e6196b683204163efe155",
+      "base_commit": "afbb34fc538b63ded6b767e644f800c55313e854",
       "patch": "mu-silicium.patch",
-      "sha256": "a68761caebc222a17ca0f57fb9f896180535f37ddb408382c6ea2681eb4eba21",
+      "sha256": "26437fefc9b3a51da8a7c1e13831e551bb3a3c15450383d292a5a795fe0d6277",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
@@ -87,35 +119,80 @@
     },
     {
       "repository": "upstream/Mu-Silicium",
-      "base_commit": "8471e47f5248ebbffc2e6196b683204163efe155",
-      "patch": "mu-silicium/3ec9169/0001-close-filesystem-scan-handles.patch",
-      "sha256": "4d2716e8d912983a9e53311ada77ff1880e9063f859bb23130799b1ec6a33f6f",
+      "base_commit": "afbb34fc538b63ded6b767e644f800c55313e854",
+      "stage": "product-sec",
+      "patch": "mu-silicium/8471e47/0001-piano-product-sec.patch",
+      "sha256": "639e5d9adece61477ac35cb10334d0ed069f27fbf69b014139ca179ababa114f",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
-        "drop_when": "The selected SecureBootHandler must process every newly reported filesystem, close each successfully opened root handle and release each notification buffer. Verify repeated filesystem scans leave no open volume preventing filesystem-driver unload."
+        "drop_when": "Remove when Silicium SEC can preserve the splash, select the cold memory map before finding the DXE heap and publish the Piano handoff HOBs before MemoryPeim."
       }
     },
     {
       "repository": "upstream/simple-init",
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "patch": "simple-init.patch",
-      "sha256": "656e5898f49285a852fa2766aa14b847c476e94e6992d8f9c4f5eafe740131db",
+      "sha256": "16f2770e15ad964f5bb3fa9a83af9595a2a23b31e14704229163f58bec6cdd3f",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
-        "drop_when": "Replace this combined SimpleInit integration when its selected source supports the Mu FDT and floating-point build interfaces, Chinese font and locale defaults, absolute-touch normalization, product-controlled navigation/reboot and an application-level GUI pump with snapshot cleanup. Verify menu input, return from Shell and safe Linux handover before removing the companion overlays."
+        "drop_when": "Replace this combined SimpleInit integration when its selected source supports the Mu FDT and floating-point build interfaces, Chinese font and locale defaults, absolute-touch normalization and an application-level GUI pump with snapshot cleanup. Verify menu input, return from Shell and safe Linux handover before removing the companion overlays."
       }
     },
     {
       "repository": "upstream/simple-init",
       "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
       "patch": "simple-init/3d66a6e/0001-input-hotplug.patch",
-      "sha256": "95f173afe0dcdc617ef3dc88065885486538eae33573b4310d25333cd490fbfb",
+      "sha256": "b38a88812ab322c1d19e515341d2b4b46432ccc21dda437f43b07127ac7b8acb",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI",
         "drop_when": "SimpleInit must register keyboard, absolute-pointer and relative-pointer inputs even when initially absent, refresh handles after hotplug, serialize protocol reads against USB removal and release stale input state. Verify unplug during input, reconnect and Tab/Shift-Tab navigation without stale protocol calls."
+      }
+    },
+    {
+      "repository": "upstream/simple-init",
+      "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
+      "component": "product-ui",
+      "patch": "simple-init/3d66a6e/0002-product-ui.patch",
+      "sha256": "c39df6f0abd1b12f3aab694ac9efff16b1a3ddbb25abb6c2e8cf4d9c91dfe1a9",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Drop once SimpleInit supports the product boot menu, translated labels and managed power actions without downstream changes."
+      }
+    },
+    {
+      "repository": "upstream/simple-init",
+      "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
+      "patch": "simple-init/3d66a6e/0003-persist-settings.patch",
+      "sha256": "55a1b4971422d6b536a85f43cba0069e5e0038f594078d153c0e7e0941a0bb9d",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when upstream supports the product settings backend and can save files on the selected UEFI volume."
+      }
+    },
+    {
+      "repository": "upstream/simple-init",
+      "base_commit": "3d66a6e78d519dd050fbebde4db6c5ac933f9aa4",
+      "patch": "simple-init/3d66a6e/0004-mu-platform.patch",
+      "sha256": "7e7069ea81999debe0039ee3860f79d6dcfd5603a9ef3553b848b88e9e2d7786",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Remove when SimpleInit builds with the pinned Mu libraries and supports the product GUI library and display defaults."
+      }
+    },
+    {
+      "stage": "lwext4",
+      "patch": "lwext4/b2d8fe0/0001-report-write-commit-errors.patch",
+      "sha256": "0506b21eb06e6c1b0cfcb8b350492584015dfcef61e16ebe9174a56637b7a63a",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/gkostka/lwext4",
+        "drop_when": "Drop when ext4_fwrite reports journal commit failures while preserving earlier write errors."
       }
     }
   ],

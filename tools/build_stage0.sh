@@ -9,7 +9,6 @@ case "$sun_profile" in
   stage0) sun_name=piano; sun_bootshim="$sun_ws/BootShim" ;;
   probe) sun_name=pianoProbe; sun_bootshim="$sun_root/uefi/handoff/bootshim" ;;
   linux) sun_name=pianoLinux; sun_bootshim="$sun_root/uefi/handoff/bootshim" ;;
-  gui) sun_name=pianoGui; sun_bootshim="$sun_root/uefi/handoff/bootshim" ;;
   product) sun_name=pianoProduct; sun_bootshim="$sun_root/uefi/handoff/bootshim" ;;
   *) printf 'Unknown build profile\n' >&2; exit 1 ;;
 esac
@@ -30,14 +29,8 @@ export WORKSPACE="$sun_ws"
 export EDK_TOOLS_PATH="$sun_ws/Mu_Basecore/BaseTools"
 export PACKAGES_PATH="$sun_ws/Platforms/Xiaomi:$sun_ws/Common/Mu:$sun_ws/Common/Mu_OEM_Sample:$sun_ws/Mu_Basecore:$sun_ws/Silicon/Qualcomm:$sun_ws/Silicon/Silicium:$sun_ws/Silicium-ACPI:$sun_ws/Silicium-ACPI/Silicon/Qualcomm"
 sun_extra_build_flags=()
-sun_bootshim_make_args=()
-if [[ "${UNIXNU:-0}" == "1" ]]; then
-  if [[ -n "${UNIXNU_PACKAGES_PATH:-}" ]]; then
-    export PACKAGES_PATH="$UNIXNU_PACKAGES_PATH:$PACKAGES_PATH"
-  fi
-  sun_extra_build_flags+=(-D UNIXNU=1)
-  sun_bootshim="$sun_root/uefi/components/unixnu/BootShim"
-  sun_bootshim_make_args+=(EMBEDDED_PAYLOAD_SIZE="${EMBEDDED_PAYLOAD_SIZE:-0}")
+if [[ "$sun_profile" == product ]]; then
+  sun_extra_build_flags+=(-D "SUNUEFI_DISPLAY_DIAGNOSTIC=${SUNUEFI_DISPLAY_DIAGNOSTIC:-0}")
 fi
 test -f "$sun_ws/Platforms/Xiaomi/${sun_name}Pkg/${sun_name}.dsc"
 test -x "$sun_tools/bin/lld-link"
@@ -79,7 +72,6 @@ export PYTHONPATH="$EDK_TOOLS_PATH/Source/Python${PYTHONPATH:+:$PYTHONPATH}"
   -D BUILDID_STRING="$sun_buildid" ${sun_extra_build_flags[@]+"${sun_extra_build_flags[@]}"} \
   -y "$sun_root/build/logs/${sun_name}-build-report.txt"
 make -C "$sun_bootshim" REQUIRES_KERNEL_HEADER=1 FD_BASE=0xA7100000 FD_SIZE=0x300000 \
-  ${sun_bootshim_make_args[@]+"${sun_bootshim_make_args[@]}"} \
   OBJCOPY="$sun_tools/bin/aarch64-linux-gnu-objcopy"
 mkdir -p "$sun_root/artifacts/$sun_profile"
 cp "Build/${sun_name}Pkg/DEBUG_CLANGPDB/FV/SILICIUM_UEFI.fd" "$sun_root/artifacts/$sun_profile/$sun_fd_name"

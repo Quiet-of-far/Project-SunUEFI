@@ -27,6 +27,7 @@ static char source_root[PATH_MAX] = "/sdcard";
 static char selection_dir[PATH_MAX] = SOURCE_STATE;
 enum { FLASH = 1, CREATE, RESIZE, DELETE, DELETE_RETURN };
 enum { IMAGE_ESP = 1, IMAGE_ROOT = 2, IMAGE_BOTH = IMAGE_ESP | IMAGE_ROOT };
+enum { WARN_NONE = 0, WARN_SWAPPED = 1, WARN_CUSTOM_LABEL = 2, WARN_CUSTOM_FS = 4 };
 struct gpt {
   uint64_t bytes;
   uint32_t sector, table_bytes;
@@ -39,6 +40,11 @@ struct image {
   uint64_t device, inode;
   int64_t mtime_sec, mtime_nsec, ctime_sec, ctime_nsec;
 };
+struct image_probe {
+  char fs[32];
+  char label[32];
+  uint32_t warning;
+};
 struct selection {
   char magic[16];
   struct image image;
@@ -50,9 +56,10 @@ struct plan {
   uint64_t userdata_bytes, root_bytes;
   struct gpt before, after;
   struct image esp_image, root_image;
+  struct image_probe esp_probe, root_probe;
   unsigned char digest[32];
 };
-static const unsigned char magic[16] = "SUNUEFI-STORv3";
+static const unsigned char magic[16] = "SUNUEFI-STORv4";
 static const unsigned char esp_type[16] = {0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8,
                                            0xd2, 0x11, 0xba, 0x4b, 0,    0xa0,
                                            0xc9, 0x3e, 0xc9, 0x3b};
@@ -403,8 +410,92 @@ static void sparse_stream(int src, int dst, const struct sparse_image *s,
     SHA256Final(digest, &ctx);
   free(buf);
 }
+static void copy_ascii_label(char out[32], const unsigned char *src,
+                             size_t len) {
+  size_t n = 0;
+  for (size_t i = 0; i < len && n + 1 < 32; i++) {
+    unsigned char c = src[i];
+    if (!c)
+      break;
+    out[n++] = (c >= 0x20 && c <= 0x7e) ? (char)c : '?';
+  }
+  while (n > 0 && out[n - 1] == ' ')
+    n--;
+  out[n] = 0;
+}
+static void probe_image_fs(int fd, int compressed, const unsigned char b[4096],
+                           uint64_t expanded, const char *kind,
+                           struct image_probe *probe) {
+  memset(probe, 0, sizeof(*probe));
+  snprintf(probe->fs, sizeof(probe->fs), "raw");
+  unsigned sector = (unsigned)b[11] | (unsigned)b[12] << 8;
+  uint64_t sectors = u32(b + 32);
+  int is_fat32 = (sector == 512 || sector == 4096) && b[510] == 0x55 &&
+                 b[511] == 0xaa && !memcmp(b + 82, "FAT32   ", 8) &&
+                 sectors > 0 && sectors * sector <= expanded;
+  int is_fat = !is_fat32 && b[510] == 0x55 && b[511] == 0xaa &&
+               !memcmp(b + 54, "FAT", 3);
+  const unsigned char *s = b + 1024;
+  unsigned log = u32(s + 24);
+  uint64_t blocks = u32(s + 4);
+  if (u32(s + 96) & 0x80)
+    blocks |= (uint64_t)u32(s + 336) << 32;
+  int is_ext4 = s[56] == 0x53 && s[57] == 0xef && log <= 6 && blocks > 0 &&
+                blocks <= expanded / (1024ull << log);
+  if (is_fat32) {
+    snprintf(probe->fs, sizeof(probe->fs), "fat32");
+    copy_ascii_label(probe->label, b + 71, 11);
+  } else if (is_fat) {
+    snprintf(probe->fs, sizeof(probe->fs), "fat");
+    copy_ascii_label(probe->label, b + 43, 11);
+  } else if (!memcmp(b + 3, "NTFS    ", 8)) {
+    snprintf(probe->fs, sizeof(probe->fs), "ntfs");
+  } else if (!memcmp(b + 3, "EXFAT   ", 8)) {
+    snprintf(probe->fs, sizeof(probe->fs), "exfat");
+  } else if (is_ext4) {
+    snprintf(probe->fs, sizeof(probe->fs), "ext4");
+    copy_ascii_label(probe->label, s + 120, 16);
+  } else if (u32(s) == 0xf2f52010u) {
+    snprintf(probe->fs, sizeof(probe->fs), "f2fs");
+  } else if (!memcmp(b, "LUKS\xba\xbe", 6)) {
+    snprintf(probe->fs, sizeof(probe->fs), "luks");
+  } else if (!memcmp(b + 32, "NXSB", 4)) {
+    snprintf(probe->fs, sizeof(probe->fs), "apfs");
+  } else if (!memcmp(s, "H+", 2) || !memcmp(s, "HX", 2)) {
+    snprintf(probe->fs, sizeof(probe->fs), "hfsplus");
+  } else if (!memcmp(b + 512, "EFI PART", 8)) {
+    snprintf(probe->fs, sizeof(probe->fs), "gpt-disk");
+  } else if (!compressed && expanded >= 0x10048) {
+    unsigned char btrfs[8];
+    if (!transfer(fd, btrfs, sizeof(btrfs), 0x10040, 0) &&
+        !memcmp(btrfs, "_BHRfS_M", 8))
+      snprintf(probe->fs, sizeof(probe->fs), "btrfs");
+  }
+  if (!strcmp(kind, "esp")) {
+    if (is_fat32 && !strcmp(probe->label, "SUNUEFI_ESP"))
+      probe->warning = WARN_NONE;
+    else if (is_ext4 || !strcmp(probe->fs, "ntfs") ||
+             !strcmp(probe->fs, "btrfs") || !strcmp(probe->fs, "f2fs") ||
+             !strcmp(probe->fs, "apfs") || !strcmp(probe->fs, "hfsplus") ||
+             !strcmp(probe->fs, "luks"))
+      probe->warning = WARN_SWAPPED;
+    else if (is_fat32 || is_fat)
+      probe->warning = WARN_CUSTOM_LABEL;
+    else
+      probe->warning = WARN_CUSTOM_FS;
+  } else {
+    if (is_ext4 && !strcmp(probe->label, "PIANOROOT"))
+      probe->warning = WARN_NONE;
+    else if (is_fat32 && !strcmp(probe->label, "SUNUEFI_ESP"))
+      probe->warning = WARN_SWAPPED;
+    else if (is_ext4)
+      probe->warning = WARN_CUSTOM_LABEL;
+    else
+      probe->warning = WARN_CUSTOM_FS;
+  }
+}
 static int image_open(const char *path, struct image *out, const char *kind,
-                      uint64_t capacity) {
+                      uint64_t capacity, struct image_probe *probe) {
   char resolved[PATH_MAX];
   memset(out, 0, sizeof(*out));
   need(realpath(path, resolved) != NULL, "所选镜像不存在，请重新选择文件。");
@@ -424,30 +515,13 @@ static int image_open(const char *path, struct image *out, const char *kind,
   struct sparse_image sparse;
   int compressed = sparse_scan(fd, out->bytes, capacity, &sparse, b);
   uint64_t expanded = compressed ? sparse.expanded : out->bytes;
-  need(expanded >= 8192 && expanded <= capacity, "镜像大于目标分区或长度无效。");
+  need(expanded >= 4096 && expanded <= capacity, "镜像大于目标分区或长度无效。");
   if (!compressed)
     io(fd, b, sizeof(b), 0, 0);
   else if (sparse.has_crc || sparse.checksum)
     sparse_stream(fd, -1, &sparse, NULL, 0, NULL);
-  if (!strcmp(kind, "esp")) {
-    unsigned sector = (unsigned)b[11] | (unsigned)b[12] << 8;
-    uint64_t sectors = u32(b + 32);
-    need((sector == 512 || sector == 4096) && b[510] == 0x55 &&
-             b[511] == 0xaa && !memcmp(b + 82, "FAT32   ", 8) &&
-             !memcmp(b + 71, "SUNUEFI_ESP", 11) && sectors > 0 &&
-             sectors * sector <= expanded,
-         "ESP 镜像必须是 SUNUEFI_ESP 标签的 FAT32。");
-  } else {
-    const unsigned char *s = b + 1024;
-    unsigned log = u32(s + 24);
-    uint64_t blocks = u32(s + 4);
-    if (u32(s + 96) & 0x80)
-      blocks |= (uint64_t)u32(s + 336) << 32;
-    need(s[56] == 0x53 && s[57] == 0xef && log <= 6 && blocks > 0 &&
-             !memcmp(s + 120, "PIANOROOT\0", 10) &&
-             blocks <= expanded / (1024ull << log),
-         "root 镜像必须是 PIANOROOT 标签的 ext4。");
-  }
+  if (probe)
+    probe_image_fs(fd, compressed, b, expanded, kind, probe);
   hash(fd, out->bytes, 0, out->sha);
   struct stat after;
   need(!fstat(fd, &after) && after.st_size == st.st_size &&
@@ -489,9 +563,10 @@ static uint64_t align_up(uint64_t n, uint64_t alignment) {
   return (n + alignment - 1) / alignment * alignment;
 }
 static int selected_image(const char *kind, struct image *out,
-                          uint64_t capacity);
+                          uint64_t capacity, struct image_probe *probe);
 static void make_plan(struct plan *p, unsigned op, unsigned gib,
-                      uint64_t userdata_section_bytes, unsigned images) {
+                      uint64_t userdata_section_bytes, unsigned images,
+                      unsigned reserve_android_gib) {
   memset(p, 0, sizeof(*p));
   memcpy(p->magic, magic, 16);
   p->operation = op;
@@ -516,11 +591,13 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
   if (op == FLASH) {
     need(pair, "需要先建立 SunUEFI 分区。");
     if (images & IMAGE_ESP) {
-      fd = selected_image("esp", &p->esp_image, part_bytes(g, p->esp_index));
+      fd = selected_image("esp", &p->esp_image, part_bytes(g, p->esp_index),
+                          &p->esp_probe);
       close(fd);
     }
     if (images & IMAGE_ROOT) {
-      fd = selected_image("root", &p->root_image, part_bytes(g, p->root_index));
+      fd = selected_image("root", &p->root_image, part_bytes(g, p->root_index),
+                          &p->root_probe);
       close(fd);
     }
   } else if (op == DELETE || op == DELETE_RETURN) {
@@ -571,35 +648,9 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
     p64(e + 40, end);
   } else if (op == CREATE) {
     need(!pair, "SunUEFI 分区已存在，无需重复建立。");
-    uint64_t needed = (512 * MIB + (uint64_t)gib * GIB) / g->sector,
-             alignment = MIB / g->sector;
-    uint64_t candidate = align_up(u64(g->head + 40), alignment), start = 0,
-             last = u64(g->head + 48);
-    // Search existing free intervals before considering an online userdata
-    // shrink.
-    while (candidate <= last) {
-      uint64_t next = last + 1, occupied_end = 0;
-      for (unsigned i = 0; i < count(g); i++) {
-        const unsigned char *e = centry(g, i);
-        if (zero(e, 16))
-          continue;
-        uint64_t a = u64(e + 32), b = u64(e + 40);
-        if (a <= candidate && b >= candidate)
-          occupied_end = b + 1;
-        else if (a > candidate && a < next)
-          next = a;
-      }
-      if (occupied_end) {
-        candidate = align_up(occupied_end, alignment);
-        continue;
-      }
-      if (next - candidate >= needed) {
-        start = candidate;
-        break;
-      }
-      candidate = align_up(next, alignment);
-    }
-    if (!start) {
+    uint64_t alignment = MIB / g->sector, start = 0, last = u64(g->head + 48);
+    uint64_t root_sectors = 0;
+    if (reserve_android_gib) {
       unsigned char *u = entry(g, p->userdata_index);
       uint64_t oldend = u64(u + 40), ustart = u64(u + 32);
       for (unsigned i = 0; i < count(g); i++) {
@@ -608,22 +659,78 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
           continue;
         need(u64(e + 40) < ustart, "userdata 后存在其他分区，不能从尾部划分。");
       }
-      need(last + 1 > needed, "磁盘容量不足。");
       need(userdata_section_bytes >= 2 * MIB &&
                userdata_section_bytes % 4096 == 0,
            "需要先读取当前 Android F2FS section 大小，才能缩小 userdata。");
-      uint64_t section_sectors = userdata_section_bytes / g->sector;
-      uint64_t latest_start = last + 1 - needed;
-      need(latest_start > ustart, "Android 数据分区没有足够空间可划分。");
-      // F2FS sections are relative to the beginning of userdata, not LBA 0.
-      // Align its new length; the verified resizer rechecks the actual section
-      // size immediately before issuing F2FS_IOC_RESIZE_FS.
-      start =
-          ustart + (latest_start - ustart) / section_sectors * section_sectors;
-      need(start > ustart && start - 1 < oldend,
-           "Android 数据分区没有足够空间可划分。");
+      uint64_t reserved_bytes =
+          align_up((uint64_t)reserve_android_gib * GIB, userdata_section_bytes);
+      uint64_t reserved_sectors = reserved_bytes / g->sector;
+      need(reserved_sectors < oldend - ustart + 1,
+           "Android 保留空间不能大于或等于当前 Android 数据分区容量。");
+      start = ustart + reserved_sectors;
+      uint64_t esp_sectors = 512 * MIB / g->sector;
+      need(last + 1 > start + esp_sectors,
+           "扣除 Android 保留空间后，剩余空间不足以建立 ESP 和 Linux 分区。");
+      uint64_t rootstart = start + esp_sectors;
+      root_sectors = ((last + 1 - rootstart) / alignment) * alignment;
+      need(root_sectors >= 16 * GIB / g->sector,
+           "扣除 Android 保留空间后，剩余空间不足 16 GiB，无法建立 Linux 分区。");
       p64(u + 40, start - 1);
       p->userdata_bytes = (start - ustart) * g->sector;
+    } else {
+      uint64_t needed = (512 * MIB + (uint64_t)gib * GIB) / g->sector;
+      uint64_t candidate = align_up(u64(g->head + 40), alignment);
+      // Search existing free intervals before considering an online userdata
+      // shrink.
+      while (candidate <= last) {
+        uint64_t next = last + 1, occupied_end = 0;
+        for (unsigned i = 0; i < count(g); i++) {
+          const unsigned char *e = centry(g, i);
+          if (zero(e, 16))
+            continue;
+          uint64_t a = u64(e + 32), b = u64(e + 40);
+          if (a <= candidate && b >= candidate)
+            occupied_end = b + 1;
+          else if (a > candidate && a < next)
+            next = a;
+        }
+        if (occupied_end) {
+          candidate = align_up(occupied_end, alignment);
+          continue;
+        }
+        if (next - candidate >= needed) {
+          start = candidate;
+          break;
+        }
+        candidate = align_up(next, alignment);
+      }
+      if (!start) {
+        unsigned char *u = entry(g, p->userdata_index);
+        uint64_t oldend = u64(u + 40), ustart = u64(u + 32);
+        for (unsigned i = 0; i < count(g); i++) {
+          const unsigned char *e = centry(g, i);
+          if (i == p->userdata_index || zero(e, 16))
+            continue;
+          need(u64(e + 40) < ustart, "userdata 后存在其他分区，不能从尾部划分。");
+        }
+        need(last + 1 > needed, "磁盘容量不足。");
+        need(userdata_section_bytes >= 2 * MIB &&
+                 userdata_section_bytes % 4096 == 0,
+             "需要先读取当前 Android F2FS section 大小，才能缩小 userdata。");
+        uint64_t section_sectors = userdata_section_bytes / g->sector;
+        uint64_t latest_start = last + 1 - needed;
+        need(latest_start > ustart, "Android 数据分区没有足够空间可划分。");
+        // F2FS sections are relative to the beginning of userdata, not LBA 0.
+        // Align its new length; the verified resizer rechecks the actual section
+        // size immediately before issuing F2FS_IOC_RESIZE_FS.
+        start =
+            ustart + (latest_start - ustart) / section_sectors * section_sectors;
+        need(start > ustart && start - 1 < oldend,
+             "Android 数据分区没有足够空间可划分。");
+        p64(u + 40, start - 1);
+        p->userdata_bytes = (start - ustart) * g->sector;
+      }
+      root_sectors = (uint64_t)gib * GIB / g->sector;
     }
     for (unsigned i = 0; i < count(g); i++)
       if (zero(centry(g, i), 16)) {
@@ -638,8 +745,9 @@ static void make_plan(struct plan *p, unsigned op, unsigned gib,
     uint64_t rootstart = start + 512 * MIB / g->sector;
     new_entry(g, p->esp_index, esp_type, "sunuefi_esp", start, rootstart - 1);
     new_entry(g, p->root_index, root_type, "sunuefi_root", rootstart,
-              rootstart + (uint64_t)gib * GIB / g->sector - 1);
-    p->root_bytes = (uint64_t)gib * GIB;
+              rootstart + root_sectors - 1);
+    p->root_bytes = root_sectors * g->sector;
+    p->root_gib = (unsigned)(p->root_bytes / GIB);
   }
   finish_gpt(g);
 }
@@ -833,9 +941,65 @@ static int utf8_name(const unsigned char *s) {
   }
   return 1;
 }
-static void select_image(const char *kind, const char *hex, const char *size) {
-  char name[256], endpath[PATH_MAX], temporary[PATH_MAX], root[PATH_MAX];
+static void save_selection_record(const char *kind, const struct image *img) {
+  char endpath[PATH_MAX], temporary[PATH_MAX];
   selected_path(kind, endpath);
+  struct stat st;
+  need(!stat(selection_dir, &st) && S_ISDIR(st.st_mode) &&
+           st.st_uid == getuid() && (st.st_mode & 077) == 0,
+       "选择记录目录不可用。");
+  struct selection selection = {0};
+  memcpy(selection.magic, "SUNUEFI-SRCv1", 14);
+  selection.image = *img;
+  need(snprintf(temporary, sizeof(temporary), "%s.tmp.%ld", endpath,
+                (long)getpid()) < (int)sizeof(temporary),
+       "选择记录路径过长。");
+  int fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
+                0600);
+  need(fd >= 0, "无法保存镜像选择。");
+  io(fd, &selection, sizeof(selection), 0, 1);
+  need(!fsync(fd), "同步镜像选择失败。");
+  close(fd);
+  need(!rename(temporary, endpath), "保存镜像选择失败。");
+  sync_parent(endpath);
+  printf("{\"operation\":\"storage-select\",\"source\":");
+  image_selection_json(kind, &selection, 1);
+  puts(",\"read_only\":true}");
+}
+static void select_extracted(const char *kind, const char *path) {
+  char dir_real[PATH_MAX], file_real[PATH_MAX];
+  struct stat lst;
+  need(!lstat(path, &lst) && S_ISREG(lst.st_mode),
+       "解压后的镜像不是有效的普通文件。");
+  need(realpath(selection_dir, dir_real) != NULL, "选择记录目录不可用。");
+  need(realpath(path, file_real) != NULL, "解压后的镜像文件不存在。");
+  size_t dlen = strlen(dir_real);
+  need(!strncmp(file_real, dir_real, dlen) && file_real[dlen] == '/',
+       "解压镜像必须位于受控存储目录内。");
+  int fd = open(file_real, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
+  struct stat st;
+  need(fd >= 0 && !fstat(fd, &st) && S_ISREG(st.st_mode) &&
+           st.st_uid == getuid() && st.st_size >= 28,
+       "解压后的镜像不是有效的普通文件。");
+  close(fd);
+  struct image img = {0};
+  snprintf(img.path, sizeof(img.path), "%s", file_real);
+  img.bytes = (uint64_t)st.st_size;
+  img.device = (uint64_t)st.st_dev;
+  img.inode = (uint64_t)st.st_ino;
+  img.mtime_sec = st.st_mtim.tv_sec;
+  img.mtime_nsec = st.st_mtim.tv_nsec;
+  img.ctime_sec = st.st_ctim.tv_sec;
+  img.ctime_nsec = st.st_ctim.tv_nsec;
+  save_selection_record(kind, &img);
+}
+static void print_selected_path(const char *kind) {
+  struct selection selection;
+  need(read_selection(kind, &selection), "尚未选择该镜像。");
+  puts(selection.image.path);
+}
+static void select_image(const char *kind, const char *hex, const char *size) {
+  char name[256], root[PATH_MAX];
   size_t n = strlen(hex);
   need(n > 0 && !(n & 1) && n / 2 < sizeof(name), "所选文件名无效。");
   for (size_t i = 0; i < n / 2; i++) {
@@ -861,37 +1025,17 @@ static void select_image(const char *kind, const char *hex, const char *size) {
   close(fd);
   need(search.matched == 1, "无法找到所选本地文件。请在文件选择器中选择设备存储"
                             "中的镜像；暂不支持云盘文件。");
-  struct stat st;
-  need(!stat(selection_dir, &st) && S_ISDIR(st.st_mode) &&
-           st.st_uid == getuid() && (st.st_mode & 077) == 0,
-       "选择记录目录不可用。");
-  struct selection selection = {0};
-  memcpy(selection.magic, "SUNUEFI-SRCv1", 14);
-  selection.image = search.image;
-  need(snprintf(temporary, sizeof(temporary), "%s.tmp.%ld", endpath,
-                (long)getpid()) < (int)sizeof(temporary),
-       "选择记录路径过长。");
-  fd = open(temporary, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW,
-            0600);
-  need(fd >= 0, "无法保存镜像选择。");
-  io(fd, &selection, sizeof(selection), 0, 1);
-  need(!fsync(fd), "同步镜像选择失败。");
-  close(fd);
-  need(!rename(temporary, endpath), "保存镜像选择失败。");
-  sync_parent(endpath);
-  printf("{\"operation\":\"storage-select\",\"source\":");
-  image_selection_json(kind, &selection, 1);
-  puts(",\"read_only\":true}");
+  save_selection_record(kind, &search.image);
 }
 static int selected_image(const char *kind, struct image *out,
-                          uint64_t capacity) {
+                          uint64_t capacity, struct image_probe *probe) {
   struct selection selection;
   need(read_selection(kind, &selection), "请先选择要写入的镜像文件。");
   struct stat st;
   need(!lstat(selection.image.path, &st) &&
            identity_matches(&selection.image, &st),
        "所选镜像已变化，请重新选择文件。");
-  int fd = image_open(selection.image.path, out, kind, capacity);
+  int fd = image_open(selection.image.path, out, kind, capacity, probe);
   need(out->device == selection.image.device &&
            out->inode == selection.image.inode &&
            out->bytes == selection.image.bytes &&
@@ -937,6 +1081,29 @@ static void load_plan(const char *path, struct plan *p) {
   unsigned char digest[32];
   plan_hash(p, digest);
   need(!memcmp(digest, p->digest, 32), "计划文件损坏，请重新预览操作。");
+}
+static const char *warning_code(uint32_t warning) {
+  if (warning == WARN_SWAPPED)
+    return "swapped";
+  if (warning == WARN_CUSTOM_LABEL)
+    return "custom_label";
+  if (warning == WARN_CUSTOM_FS)
+    return "custom_fs";
+  return "";
+}
+static void emit_warning_json(const char *kind, const struct image_probe *pr,
+                              int *first) {
+  if (!pr->warning)
+    return;
+  if (!*first)
+    putchar(',');
+  *first = 0;
+  printf("{\"kind\":\"%s\",\"code\":\"%s\",\"fs\":", kind,
+         warning_code(pr->warning));
+  json_string(pr->fs);
+  printf(",\"label\":");
+  json_string(pr->label);
+  putchar('}');
 }
 static void describe(const struct plan *p) {
   const char *op = p->operation == FLASH           ? "flash"
@@ -988,6 +1155,13 @@ static void describe(const struct plan *p) {
       image_selection_json("root", &selection, 1);
     }
     putchar(']');
+    printf(",\"warnings\":[");
+    int first_warn = 1;
+    if (p->flash_images & IMAGE_ESP)
+      emit_warning_json("esp", &p->esp_probe, &first_warn);
+    if (p->flash_images & IMAGE_ROOT)
+      emit_warning_json("root", &p->root_probe, &first_warn);
+    printf("],\"has_warnings\":%s", first_warn ? "false" : "true");
   }
   puts("}");
 }
@@ -1125,7 +1299,7 @@ static void flash(const struct plan *p) {
     if (!(p->flash_images & (1u << i)))
       continue;
     src[i] = image_open(paths[i], &info[i], kinds[i],
-                        part_bytes(&p->before, indexes[i]));
+                        part_bytes(&p->before, indexes[i]), NULL);
     need(!memcmp(&info[i], wanted[i], sizeof(info[i])),
          "镜像内容已变化，请重新生成计划。");
     dst[i] = project_open(p, indexes[i], 1);
@@ -1179,6 +1353,7 @@ int main(int argc, char **argv) {
   uint64_t userdata_section_bytes = 0;
   unsigned images = IMAGE_BOTH;
   int images_specified = 0;
+  unsigned reserve_android_gib = 0;
   if (argc >= 4 && !strcmp(argv[argc - 3], "--offline")) {
     offline = 1;
     need(realpath(argv[argc - 2], disk_path) != NULL, "找不到离线磁盘文件。");
@@ -1195,6 +1370,12 @@ int main(int argc, char **argv) {
          "离线来源路径过长。");
     argc -= 4;
   }
+  if (argc >= 4 && !strcmp(argv[argc - 2], "--reserve-android")) {
+    reserve_android_gib = number(argv[argc - 1]);
+    need(reserve_android_gib >= 16 && reserve_android_gib <= 768,
+         "Android 保留容量必须在 16 到 768 GiB 之间。");
+    argc -= 2;
+  }
   if (argc >= 4 && !strcmp(argv[argc - 2], "--userdata-section-bytes")) {
     char *end;
     errno = 0;
@@ -1204,6 +1385,13 @@ int main(int argc, char **argv) {
              userdata_section_bytes <= UINT64_C(512) * UINT32_MAX * 4096 &&
              userdata_section_bytes % (2 * MIB) == 0,
          "F2FS section 大小无效。");
+    argc -= 2;
+  }
+  if (argc >= 4 && !strcmp(argv[argc - 2], "--reserve-android")) {
+    need(!reserve_android_gib, "不能重复指定 --reserve-android。");
+    reserve_android_gib = number(argv[argc - 1]);
+    need(reserve_android_gib >= 16 && reserve_android_gib <= 768,
+         "Android 保留容量必须在 16 到 768 GiB 之间。");
     argc -= 2;
   }
   if (argc >= 4 && !strcmp(argv[argc - 2], "--images")) {
@@ -1219,11 +1407,25 @@ int main(int argc, char **argv) {
            (argc >= 3 && !strcmp(argv[1], "plan") &&
             !strcmp(argv[2], "flash")),
        "镜像范围只用于刷写计划。");
+  need(!reserve_android_gib ||
+           (argc >= 3 && !strcmp(argv[1], "plan") &&
+            !strcmp(argv[2], "create")),
+       "保留 Android 空间仅用于创建分区计划。");
   need(getuid() == 0 || offline, "需要 Root 权限。");
   need(argc >= 2, "缺少操作参数。");
   if (!strcmp(argv[1], "select")) {
     need(argc == 5, "Usage: select esp|root FILE_NAME_UTF8_HEX FILE_BYTES");
     select_image(argv[2], argv[3], argv[4]);
+    return 0;
+  }
+  if (!strcmp(argv[1], "select-extracted")) {
+    need(argc == 4, "Usage: select-extracted esp|root PATH");
+    select_extracted(argv[2], argv[3]);
+    return 0;
+  }
+  if (!strcmp(argv[1], "selected-path")) {
+    need(argc == 3, "Usage: selected-path esp|root");
+    print_selected_path(argv[2]);
     return 0;
   }
   if (!strcmp(argv[1], "sources")) {
@@ -1234,7 +1436,7 @@ int main(int argc, char **argv) {
   struct plan *p = calloc(1, sizeof(*p));
   need(p != NULL, "分配计划缓冲区失败。");
   if (!strcmp(argv[1], "plan")) {
-    need(argc == 5, "Usage: plan OP ROOT_GIB PLANFILE [--images esp|root|both]");
+    need(argc == 5, "Usage: plan OP ROOT_GIB PLANFILE [--reserve-android GIB] [--images esp|root|both]");
     unsigned op = !strcmp(argv[2], "flash")           ? FLASH
                   : !strcmp(argv[2], "create")        ? CREATE
                   : !strcmp(argv[2], "resize")        ? RESIZE
@@ -1243,11 +1445,15 @@ int main(int argc, char **argv) {
                                                       : 0;
     need(op != 0, "不支持此存储操作。");
     unsigned gib = number(argv[3]);
-    need((op == CREATE || op == RESIZE)
-             ? gib == 32 || gib == 64 || gib == 128 || gib == 256 || gib == 512
-             : gib == 0,
-         "容量必须是 32、64、128、256 或 512 GiB。");
-    make_plan(p, op, gib, userdata_section_bytes, images);
+    if (op == CREATE && reserve_android_gib) {
+      need(gib == 0, "使用 --reserve-android 时，ROOT_GIB 必须为 0。");
+    } else if (op == CREATE || op == RESIZE) {
+      need(gib >= 16 && gib <= 768,
+           "容量必须是 16 到 768 GiB 之间的整数。");
+    } else {
+      need(gib == 0, "此操作不接受容量参数。");
+    }
+    make_plan(p, op, gib, userdata_section_bytes, images, reserve_android_gib);
     save_plan(argv[4], p);
     describe(p);
   } else {

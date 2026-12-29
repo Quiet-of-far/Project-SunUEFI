@@ -73,8 +73,8 @@ def build(output, source, rootfs=None, *, include_camera=False):
         raise ValueError('public source must have the pinned clean commit')
     rows = []
     if include_camera:
-        _, selected = payload(['camera'])
-        rows = [(row, data) for row, data in selected if row['group'] == 'camera']
+        _, selected = payload(['camera', 'keyboard-auth'])
+        rows = [(row, data) for row, data in selected if row['group'] in ('camera', 'keyboard-auth')]
     files = {row['path']: data for row, data in rows}
     modes = {row['path']: int(row['mode'], 8) for row, _ in rows}
     links = {row['path'] for row, _ in rows if row['type'] == 'symlink'}

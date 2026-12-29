@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 import uuid
+from zipfile import ZipFile
 import zlib
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -338,17 +339,53 @@ class InstallerTests(unittest.TestCase):
         if compiler is None:self.skipTest('Host C compiler unavailable')
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory);image = tmp / 'fixture.bin';image.write_bytes(superblocks(100000))
-            source = tmp / 'check.c'
-            source.write_text('#define main helper_main\n#include "' + str(ROOT / 'tools/android/piano_resize_f2fs.c') + '"\n#undef main\n'
-                              'int main(int argc,char **argv){uint64_t n=0,s=0;int f=open(argv[1],O_RDONLY);'
-                              '(void)argc;if(f<0||supers(f,&n,&s)||n!=100000||s!=512)return 1;close(f);return 0;}\n')
+            source = ROOT / 'tests/native/PianoResizeF2fsTest.c'
             executable = tmp / 'check'
-            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror', str(source),
-                            str(ROOT / 'tools/android/piano_f2fs_grow.c'), '-o', str(executable)], check=True)
+            subprocess.run([compiler, '-std=c11', '-Wall', '-Wextra', '-Werror',
+                            '-I', ROOT / 'tools/android', source,
+                            ROOT / 'tools/android/piano_f2fs_grow.c', '-o', str(executable)], check=True)
             subprocess.run([str(executable), str(image)], check=True)
             raw = bytearray(image.read_bytes());raw[5120 + 36] ^= 1;image.write_bytes(raw)
             result = subprocess.run([str(executable), str(image)], check=False)
             self.assertEqual(result.returncode, 1)
+
+    def test_extract_bundle_zip_unwraps_single_and_nested_bundles_and_rejects_traversal(self):
+        partitions = install.plan_gpt(update_snapshot()['gpt'])['partitions']
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            src = fixture_bundle(tmp / 'src')
+
+            flat_zip = tmp / 'flat.zip'
+            with ZipFile(flat_zip, 'w') as zf:
+                for p in src.iterdir():
+                    zf.write(p, p.name)
+
+            wrapped_dir_zip = tmp / 'wrapped-dir.zip'
+            with ZipFile(wrapped_dir_zip, 'w') as zf:
+                for p in src.iterdir():
+                    zf.write(p, f'bundle/{p.name}')
+
+            nested_zip = tmp / 'nested.zip'
+            with ZipFile(nested_zip, 'w') as zf:
+                zf.write(wrapped_dir_zip, 'inner-bundle.zip')
+
+            for archive in (flat_zip, wrapped_dir_zip, nested_zip):
+                with self.subTest(archive=archive.name):
+                    out = tmp / f'out-{archive.stem}'
+                    out.mkdir()
+                    bundle_dir = install.extract_bundle_zip(archive, out)
+                    loaded = install.load_bundle(bundle_dir, partitions, require_images=True)
+                    self.assertTrue(loaded['update_ready'])
+                    self.assertEqual(list(out.glob('.nested-*.zip')), [])
+
+            for name, member in (('traversal.zip', '../escape.img'), ('nested-bad.zip', '../evil.zip')):
+                bad = tmp / name
+                with ZipFile(bad, 'w') as zf:
+                    zf.writestr(member, b'bad')
+                out = tmp / f'out-{bad.stem}'
+                out.mkdir()
+                with self.assertRaisesRegex(ValueError, 'Unsafe'):
+                    install.extract_bundle_zip(bad, out)
 
 
 if __name__ == '__main__':

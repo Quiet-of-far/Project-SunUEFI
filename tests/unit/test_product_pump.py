@@ -3,6 +3,7 @@ import platform
 import os
 import importlib.util
 from pathlib import Path
+from firmware_patch_fixture import stage_patched_sources
 import re
 import subprocess
 import tempfile
@@ -48,13 +49,7 @@ class ProductPumpTests(unittest.TestCase):
         shutil.copytree(ROOT/'uefi/components/product-pump',root/'uefi/components/product-pump')
         p=root/'uefi/core/Protocol';p.mkdir(parents=True)
         shutil.copyfile(ROOT/'uefi/core/Protocol/PianoProductRuntime.h',p/'PianoProductRuntime.h')
-        for relative,_,_ in prepare.HOOKS:
-            path=root/relative
-            if path.exists():continue
-            repo=next(key for key in sorted(prepare.PINS,key=len,reverse=True)if relative.startswith(key+'/'))
-            name=relative[len(repo)+1:]
-            path.parent.mkdir(parents=True,exist_ok=True)
-            path.write_bytes(subprocess.check_output(['git','-C',str(ROOT/repo),'show','HEAD:'+name]))
+        stage_patched_sources(root, prepare.PUMP_SOURCES)
         return root
 
     def test_clean_pinned_source_apply_is_idempotent_and_default_null(self):
@@ -75,7 +70,7 @@ class ProductPumpTests(unittest.TestCase):
                 prepare.prepare(root,apply=True,check_pins=False)
                 event=root/(prepare.SI+'src/gui/gui_init.c')if mutation.startswith('gui_')else root/(prepare.BASE+'MdeModulePkg/Core/Dxe/Event/Event.c')
                 text=event.read_text()
-                if mutation=='duplicate':text+='\n'+prepare.WAIT_HOOK
+                if mutation=='duplicate':text+='\nPianoProductPumpApplication (PIANO_PRODUCT_PUMP_WAIT_EVENT, 1000);'
                 elif mutation=='modified':text=text.replace('PIANO_PRODUCT_PUMP_WAIT_EVENT, 1000','PIANO_PRODUCT_PUMP_WAIT_EVENT, 1001')
                 elif mutation=='gui_wait':text=text.replace('piano_product_gui_wait(time)','piano_product_gui_wait(time*10)')
                 else:text=text.replace('return (uint32_t)piano_product_gui_tick();','return (uint32_t)piano_product_gui_tick()+1;')
@@ -124,11 +119,12 @@ class ProductPumpTests(unittest.TestCase):
         installed,installed_base=self.installed_fixture(fixture.name)
         event=(installed_base/"MdeModulePkg/Core/Dxe/Event/Event.c").read_text()
         gui=(installed/"upstream/simple-init/src/gui/gui_init.c").read_text()
-        extracted="\n\n".join((function(event,"CoreWaitForEvent"),function(gui,"gui_main"),function(gui,"gui_run_and_exit"),
-            "#if PIANO_PRODUCT_GUI_PUMP\n"+function(gui,"custom_tick_get")+"\n#endif"))
         include=BASE/"MdePkg/Include"
         with tempfile.TemporaryDirectory(prefix="product-pump-host-")as directory:
-            directory=Path(directory);(directory/"PianoActualWaitAndGui.h").write_text(extracted)
+            directory = Path(directory)
+            (directory / "CoreWaitForEvent.inc").write_text(function(event, "CoreWaitForEvent"))
+            for name in ("gui_main", "gui_run_and_exit", "custom_tick_get"):
+                (directory / f"{name}.inc").write_text(function(gui, name))
             for enabled in(0,1):
                 exe=directory/("pump-"+str(enabled))
                 cmd=["cc","-U__aarch64__","-std=gnu11","-Wall","-Wextra","-Werror","-Wno-unused-function","-g","-fshort-wchar","-fno-pie","-no-pie","-fsanitize=address,undefined","-DENABLE_UEFI",f"-DPIANO_PRODUCT_GUI_PUMP={enabled}",
@@ -146,21 +142,12 @@ class ProductPumpTests(unittest.TestCase):
         fixture=tempfile.TemporaryDirectory(prefix='product-pump-installed-');self.addCleanup(fixture.cleanup)
         _,installed_base=self.installed_fixture(fixture.name)
         include=BASE/"MdePkg/Include"
-        source='''#include <Library/PianoProductPumpLib.h>
-#include <assert.h>
-EFI_TPL gEfiCurrentTpl=TPL_APPLICATION;
-EFI_EVENT gIdleLoopEvent=(VOID *)9;
-UINT32 Checks,Signals;
-EFI_STATUS CoreCheckEvent(EFI_EVENT E){assert(E==(VOID *)1);Checks++;return EFI_SUCCESS;}
-EFI_STATUS CoreSignalEvent(EFI_EVENT E){(VOID)E;Signals++;return EFI_SUCCESS;}
-'''
-        source+=function((installed_base/'MdeModulePkg/Core/Dxe/Event/Event.c').read_text(),'CoreWaitForEvent')
-        source+='''
-int main(void){UINT32 A=99;UINT64 S=99;assert(PianoProductPumpApplication(1,1000)==EFI_UNSUPPORTED);assert(PianoProductGetPendingAction(&A,&S)==EFI_UNSUPPORTED&&A==0&&S==0);assert(PianoProductPumpBootServicesAlive()==TRUE);assert(!PianoProductReturnCoreRequested());assert(PianoProductRequestReboot()==EFI_UNSUPPORTED&&!PianoProductRebootManaged());EFI_EVENT E=(VOID *)1;UINTN I=99;assert(CoreWaitForEvent(1,&E,&I)==EFI_SUCCESS&&I==0&&Checks==1&&!Signals);gEfiCurrentTpl=TPL_CALLBACK;assert(CoreWaitForEvent(1,&E,&I)==EFI_SUCCESS&&Checks==2&&!Signals);return 0;}
-'''
+        source=function((installed_base/'MdeModulePkg/Core/Dxe/Event/Event.c').read_text(),'CoreWaitForEvent')
         with tempfile.TemporaryDirectory(prefix="null-pump-host-")as directory:
-            directory=Path(directory);(directory/"null.c").write_text(source);exe=directory/"null"
-            subprocess.run(["cc","-std=c11","-fshort-wchar","-I"+str(include),"-I"+str(include/HOST_PROCESSOR_BIND),'-I'+str(installed_base/'MdePkg/Include'),str(directory/"null.c"),str(installed_base/"MdePkg/Library/PianoProductPumpLibNull/PianoProductPumpLibNull.c"),"-o",str(exe)],check=True)
+            directory = Path(directory)
+            (directory / "CoreWaitForEvent.inc").write_text(source)
+            exe = directory / "null"
+            subprocess.run(["cc","-std=c11","-fshort-wchar","-I"+str(include),"-I"+str(include/HOST_PROCESSOR_BIND),'-I'+str(installed_base/'MdePkg/Include'),"-I"+str(directory),str(ROOT/"tests/native/PianoProductPumpLibNullTest.c"),str(installed_base/"MdePkg/Library/PianoProductPumpLibNull/PianoProductPumpLibNull.c"),"-o",str(exe)],check=True)
             subprocess.run([str(exe)],check=True)
             symbols=subprocess.run(["nm","-u",str(exe)],check=True,capture_output=True,text=True).stdout
             for symbol in("gBS","gST","LocateProtocol","CreateEvent","Pump"):self.assertNotIn(symbol,symbols)

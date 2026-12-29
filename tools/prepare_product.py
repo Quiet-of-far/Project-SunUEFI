@@ -13,80 +13,65 @@ from product_contract import ROOT, validate
 from prepare_product_pump import prepare as prepare_pump
 from product_payload_digest import digest_header
 from simpleinit_build_identity import inspect as inspect_simpleinit
-from prepare_gui_profile import SETUP_DSC_ADDITIONS, SETUP_FV_MODULES
-from prepare_product_early_memory import prepare as prepare_early_memory, verify as verify_early_memory, unbind_memory_map
+from prepare_product_early_memory import (OBJECT_DXE_FILES, OBJECT_DXE_SOURCES, prepare as prepare_early_memory,
+                                          verify as verify_early_memory)
 from prepare_product_handoff import prepare as prepare_handoff, stage_provider, verify_provider
 import piano_display_mapping as display_mapping
 import piano_vendor_inputs as vendor_inputs
-from core_source import core_source, has_core_source
+from core_source import PRODUCT_CORE_INF, inf_section, product_sources
 
-CORE_GUID='35E0D1B5-93CE-4D6A-9A93-6ADAA3F26C40'
 SIMPLEINIT_BOOT_MODULE='Applications/SimpleInitBoot/SimpleInitBoot.inf'
-ANDROID_BOOT_MODULE='Applications/AndroidBoot/AndroidBoot.inf'
-UNIXNU_PAYLOAD_MODULE='Drivers/PianoPayloadDxe/PianoPayloadDxe.inf'
-UNIXNU_EXTERNAL_MODULES=(
-    'UniXNUPkg/Application/UniXNU/UniXNU.inf',
-    'UniXNUPkg/Driver/UniXNUDxe/UniXNUDxe.inf',
-    'UniXNUPkg/Driver/UniXNURamDiskDxe/UniXNURamDiskDxe.inf',
-    'DarwinBootPkg/Driver/DarwinBoot.inf',
-)
-BOOT_PICKER_MODULE='MdeModulePkg/Application/BootManagerMenuApp/BootManagerMenuApp.inf'
+PLATFORM = Path('uefi/platforms/pianoProductPkg')
+PREPARED_PLATFORM = Path('build/product/pianoProductPkg')
+PLATFORM_FILES = ('pianoProduct.dsc', 'pianoProduct.fdf', 'Setup.dsc.inc', 'Setup.fdf.inc')
+SHARED_PLATFORM = Path('uefi/platforms/pianoProbePkg')
+SHARED_FILES = ('Drivers/CapsuleArchNullDxe', 'Library/ConfigurationMapLib',
+                'Library/MemoryMapLib/MemoryMapLib.inf')
 OS_BOOT_SOURCE_BUDGET=128*1024*1024
-SOURCE_NAMES=(
-    'PianoProductCore.c','PianoBootOptions.c','PianoProductBootLog.c','PianoProductDisplayObserve.c','PianoDisplaySmmuObserve.c','PianoFrameBufferMappingObserve.c','PianoDisplayClockObserve.c','PianoProductDisplayOwner.c','PianoDisplayClockLease.c','PianoDisplayClockRead.c','PianoBootPolicy.c','PianoFvApplication.c','PianoProductPayload.c','PianoProductOwners.c','PianoRamPartition.c','PianoProductSmem.c','PianoProductMemory.c',
-    'NativeProbe.c','PianoKeys.c','PianoFaultRecovery.c',
-    'PianoSmmu.c','PianoDma.c','PianoOwnedSmmu.c','PianoIoPageTable.c',
-    'PianoUfsProbe.c','PianoUfsReadOnlyDma.c','PianoUfsDmaLayout.c','PianoGpt.c','PianoBlockIo.c',
-    'PianoUfsProductVolume.c','PianoUfsBoundedLayout.c',
-    'PianoFastboot.c','PianoFastbootBlockRead.c','PianoFastbootBoot.c','PianoFastbootLaunch.c','PianoFastbootDownloadBlob.c','PianoRawLinuxBoot.c','PianoPanelSelection.c',
-    'PianoFastbootScreen.c','PianoDwc3Device.c','PianoUsbControl.c','PianoUsbController.c','PianoUsbPhy.c',
-    'PianoPogoReport.c','PianoPogoInput.c','PianoPogoI2c.c','PianoGeniI2cPio.c','PianoUsbHostPci.c',
-)
-PRODUCT_COMPONENTS={
-    'board-identity':('PianoBluetoothAddress.c','PianoBluetoothAddress.h',
-                      'PianoFactoryNvmem.c','PianoFactoryNvmem.h',
-                      'PianoSpeakerCalibration.c','PianoSpeakerCalibration.h',
-                      'PianoWifiAddress.c','PianoWifiAddress.h'),
-    'rtc':('PianoRtcOffset.c','PianoRtcOffset.h'),
-    'language':('PianoAndroidLanguage.c','PianoAndroidLanguage.h'),
-    'nv':('PianoNvFile.c','PianoNvFile.h'),
-    'reset':('PianoReset.c','PianoReset.h'),
-    'ext4':('PianoStorageIo.h','PianoStorageIo.inc','PianoExt4.h'),
-    'pogo-product':('PianoPogoDxe.c','PianoPogoDxe.h','PianoPogoBoard.c','PianoPogoBoard.h',
-                    'PianoPogoMcu.c','PianoPogoMcu.h','PianoPogoService.c','PianoPogoService.h'),
-    'usb-host':('PianoUsbHost.c','PianoUsbHost.h','PianoUsbTypec.c','PianoUsbTypec.h'),
-    'touch-product':('PianoGeniSpiGpi.c','PianoGeniSpiGpi.h','PianoTouchNvt.c','PianoTouchNvt.h',
-                     'PianoTouchMatrix.c','PianoTouchMatrix.h','PianoTouchService.c','PianoTouchService.h'),
-}
 PIANO_FIRMWARE='vendor/firmware'
 POGO_FIRMWARE_NAME='nanosic/MCU_Upgrade.bin'
 # Indexed by the touch lcd-id level, like firmware-name in the Linux DT
 TOUCH_FIRMWARE_NAMES=(('Csot','novatek/novatek_nt36532_piano_fw_csot.bin'),('Boe','novatek/novatek_nt36532_piano_fw_boe.bin'))
-COMPONENT_C_SOURCES=tuple(name for names in PRODUCT_COMPONENTS.values() for name in names if name.endswith('.c'))
-OS_BOOT_SOURCES=('PianoBootFileSource.c','PianoCpuImageLoan.c','PianoLinuxEfiSession.c','PianoCpuInput.c','PianoUkiImage.c')
-OS_BOOT_HEADERS=tuple(name[:-2]+'.h' for name in OS_BOOT_SOURCES)
-LATE_HANDOFF_INF_SOURCES=tuple('LateHandoff/'+name for name in ('PianoLateHandoff.c','PianoLateHandoff.h','PianoDeviceTreeFixup.c','PianoDeviceTreeFixup.h'))
-OS_BOOT_INF_SOURCES=tuple('Components/os-boot/'+name for name in (*OS_BOOT_SOURCES,*OS_BOOT_HEADERS))
-OBSERVATION_FAMILIES={'early-memory':('PianoSmemRam.c','PianoSmemRam.h','PianoMemoryLayout.c','PianoMemoryLayout.h'),
-                      'guarded-read':('PianoGuardedRead.c','PianoGuardedRead.h'),
-                      'display-rail':('PianoDisplayRailObserve.c','PianoDisplayRailObserve.h','PianoDisplayNonGdscClock.c','PianoDisplayNonGdscClock.h')}
-OBSERVATION_INF_SOURCES=tuple(name for names in OBSERVATION_FAMILIES.values() for name in names)
-PRODUCT_FLAGS=('PIANO_USB_SERVICE=1','PIANO_USB_EP0=1','PIANO_USB_FASTBOOT=1','PIANO_USB_SCREENSHOT=1',
-    'PIANO_USB_UFS_FETCH=1','PIANO_USB_RAM_BOOT=1','PIANO_USB_POWER_PROBE=1','PIANO_UFS_BLOCKIO=1',
-    'PIANO_UFS_PRODUCT_STORAGE=1','PIANO_PRODUCT_NATIVE_LATE=1','PIANO_USB_HOST=1')
+EMBEDDED_FIRMWARE = {
+    POGO_FIRMWARE_NAME: Path(PIANO_FIRMWARE, 'piano-keyboard', Path(POGO_FIRMWARE_NAME).name),
+    **{name: Path(PIANO_FIRMWARE, 'piano-touch', Path(name).name) for _, name in TOUCH_FIRMWARE_NAMES},
+}
 NATIVE_NAMES=vendor_inputs.NATIVE_NAMES
 EARLY_DXE_SOURCE='vendor/piano/early-dxe/EnvDxeEnhanced'
 EARLY_DXE_NAMES=('EnvDxeEnhanced.inf','EnvDxeEnhanced.efi','EnvDxeEnhanced.depex')
 EARLY_DXE_PROVENANCE_SHA256='7395e9f88c3810aff7014d661569a32faba248c373d68a12c210c02f3c50a694'
-DISK_MODULES=('MdeModulePkg/Universal/Disk/DiskIoDxe/DiskIoDxe.inf',
-    'MdeModulePkg/Universal/Disk/PartitionDxe/PartitionDxe.inf',
-    'MdeModulePkg/Universal/Disk/UnicodeCollation/EnglishDxe/EnglishDxe.inf','FatPkg/EnhancedFatDxe/Fat.inf')
-HOST_MODULES=('MdeModulePkg/Bus/Pci/XhciDxe/XhciDxe.inf','MdeModulePkg/Bus/Usb/UsbBusDxe/UsbBusDxe.inf',
-    'MdeModulePkg/Bus/Usb/UsbKbDxe/UsbKbDxe.inf','MdeModulePkg/Bus/Usb/UsbMouseDxe/UsbMouseDxe.inf',
-    'MdeModulePkg/Bus/Usb/UsbMassStorageDxe/UsbMassStorageDxe.inf')
-ACPI_MODULES=('MdeModulePkg/Universal/Acpi/AcpiTableDxe/AcpiTableDxe.inf',
-              'MdeModulePkg/Universal/Acpi/AcpiPlatformDxe/AcpiPlatformDxe.inf')
-ACPI_TABLES='pianoProductPkg/AcpiTables/AcpiTables.inf'
+
+def compile_flags(platform, display):
+    if display not in ('0', '1', '2'):
+        raise ValueError('SUNUEFI_DISPLAY_DIAGNOSTIC must be 0, 1 or 2')
+    return [word[2:].replace('$(SUNUEFI_DISPLAY_DIAGNOSTIC)', display)
+            for line in inf_section(platform / 'pianoProduct.dsc', 'BuildOptions')
+            for word in line.split() if word.startswith('-D')]
+
+
+def platform_inputs(root):
+    for name in PLATFORM_FILES:
+        source = root / PLATFORM / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError('Missing product platform file: ' + name)
+        yield source, Path(name)
+    for name in SHARED_FILES:
+        path = root / SHARED_PLATFORM / name
+        if not path.exists():
+            raise FileNotFoundError(path)
+        for item in (path.rglob('*') if path.is_dir() else [path]):
+            if item.is_file():
+                yield item, item.relative_to(root / SHARED_PLATFORM)
+
+
+def stage_platform(root):
+    target = root / PREPARED_PLATFORM
+    if target.exists():
+        shutil.rmtree(target)
+    for source, name in platform_inputs(root):
+        (target / name).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, target / name)
+    return target
 
 
 def sha(path):return hashlib.sha256(path.read_bytes()).hexdigest()
@@ -102,68 +87,84 @@ def simpleinit_boot_guid_header(root=ROOT):
 
 
 def verify_display_mapping(root,target,record):
-    if set(record)!={'candidate','compiled_into_product','hardware_verified','register_access_authorized'} or \
+    if set(record)!={'mapping','compiled_into_product','hardware_verified','register_access_authorized'} or \
        record['compiled_into_product'] is not True or record['hardware_verified'] is not False or \
        record['register_access_authorized'] is not False:
         raise ValueError('Product display mapping binding or readiness metadata changed')
     memory=Path(target)/'Library/MemoryMapLib/MemoryMapLib.c'
-    if memory.is_symlink()or not memory.is_file():raise ValueError('Product display mapping source missing or unowned')
-    return display_mapping.verify(root,unbind_memory_map(memory.read_text()),record['candidate'])
+    return display_mapping.verify(root, memory, record['mapping'])
 
 
-def observation_directory(root,family):
-    return root/('uefi/handoff/early-memory' if family=='early-memory' else 'uefi/components/'+family)
+def component_headers(root, sources):
+    # The separately linked ext4 library also exports headers to ProductCore.
+    components = root / 'uefi/components'
+    folders = {path.parent for name, path in sources.items()
+               if '/' not in name and path.parent.parent == components}
+    folders.add(components / 'ext4')
+    headers = [path for folder in sorted(folders) for path in sorted(folder.glob('*.h'))]
+    headers.extend((components / 'ext4').glob('*.inc'))
+    if len({path.name for path in headers}) != len(headers) or any(p.is_symlink() for p in headers):
+        raise ValueError('Ambiguous or symlinked ProductCore component header')
+    return headers
 
 
-def observation_files(root):
-    files={family:{name:observation_directory(root,family)/name for name in names}
-           for family,names in OBSERVATION_FAMILIES.items()}
-    for family,rows in files.items():
-        for name,path in rows.items():
-            if not path.is_file() or path.is_symlink():raise ValueError('Canonical DXE observation input missing or unowned: '+family+'/'+name)
-    return files
+def stage_core_sources(root, app, sources):
+    # Cold boot files, OS loader and late handoff have separate staging checks.
+    for name, path in sources.items():
+        if '/' not in name and name not in OBJECT_DXE_FILES:
+            shutil.copyfile(path, app / name)
+    for path in component_headers(root, sources):
+        if path.name not in sources:
+            shutil.copyfile(path, app / path.name)
 
 
-def prepare_observation_families(root,app):
-    families=observation_files(root)
-    for rows in families.values():
-        for name,path in rows.items():
-            if has_core_source(name, root):raise ValueError('Flat DXE observation name conflicts with core source: '+name)
-            shutil.copyfile(path,app/name)
+def verify_core_sources(root, app, sources):
+    inf = app / 'ProductCore.inf'
+    if inf.is_symlink() or not inf.is_file() or inf.read_bytes() != (root / PRODUCT_CORE_INF).read_bytes():
+        raise ValueError('Staged ProductCore.inf differs from the product source')
+    files = {path.name: path for path in component_headers(root, sources)}
+    for name, path in (files | sources).items():
+        copy = app / name
+        if copy.is_symlink() or not copy.is_file() or sha(copy) != sha(path):
+            raise ValueError('Stale or missing ProductCore source: ' + name)
+
+
+def observation_files(sources):
+    families = {name: {} for name in ('early-memory', 'guarded-read', 'display-rail')}
+    for name, path in sources.items():
+        family = path.parent.name
+        if family in families and name not in OBJECT_DXE_SOURCES:
+            families[family][name] = path
+    if not all(any(name.endswith('.c') for name in rows) for rows in families.values()):
+        raise ValueError('ProductCore INF omits a DXE observation family')
+    return families
+
+
+def observation_record(sources):
+    families = observation_files(sources)
     return {'status':'READ_ONLY_DXE_OBSERVATION_BOUND_UNTESTED','phase':'DXE_AFTER_FOUNDATION_BEFORE_RAM_INVENTORY_UFS_USB',
             'platform_bound':True,'device_validated':False,'sec_early_ready':False,
             'high_ddr_mapped':False,'memory_ownership_granted':False,
-            'sources':list(OBSERVATION_INF_SOURCES),
+            'sources':[name for rows in families.values() for name in rows],
             'families':{family:{name:sha(path)for name,path in sorted(rows.items())}for family,rows in families.items()}}
 
 
-def verify_observation_families(root,app,record):
-    expected={family:{name:sha(path)for name,path in sorted(rows.items())}for family,rows in observation_files(root).items()}
-    if record.get('families')!=expected or record.get('sources')!=list(OBSERVATION_INF_SOURCES):
+def verify_observation_families(sources, app, record):
+    if record != observation_record(sources):
         raise ValueError('Prepared DXE observation families differ from canonical sources')
-    for rows in expected.values():
-        for name,digest in rows.items():
-            path=app/name
-            if not path.is_file() or sha(path)!=digest:raise ValueError('ProductCore DXE observation compiled copy stale or missing: '+name)
-    inf=(app/'ProductCore.inf').read_text();sources=inf.split('[Sources]\n',1)[1].split('[Packages]',1)[0].splitlines()
-    if not set((*OBSERVATION_INF_SOURCES,'PianoProductSmem.c'))<={line.strip()for line in sources}:
-        raise ValueError('ProductCore INF omits actual DXE observation source binding')
-    guids=inf.split('[Guids]\n',1)[1].split('[Protocols]',1)[0].splitlines()
-    protocols=inf.split('[Protocols]\n',1)[1].splitlines()
-    if 'gEfiEventExitBootServicesGuid' not in {line.strip()for line in guids} or 'gEfiCpuArchProtocolGuid' not in {line.strip()for line in protocols}:
+    inf = app / 'ProductCore.inf'
+    if 'PianoProductSmem.c' not in sources:
+        raise ValueError('ProductCore INF omits the SMEM observer')
+    if ('gEfiEventExitBootServicesGuid' not in inf_section(inf, 'Guids') or
+            'gEfiCpuArchProtocolGuid' not in inf_section(inf, 'Protocols')):
         raise ValueError('ProductCore INF omits actual DXE observation event or CPU protocol declaration')
-    return True
 
 
 def os_boot_files(root):
-    folder=root/'uefi/components/os-boot'
-    files={path.relative_to(folder).as_posix():path for path in folder.rglob('*')
-           if path.is_file() and '__pycache__' not in path.parts}
-    if any(name not in files for name in (*OS_BOOT_SOURCES,*OS_BOOT_HEADERS)):
-        raise ValueError('Canonical OS boot sources or headers missing')
-    if {name for name in files if name.endswith('.c')}!=set(OS_BOOT_SOURCES):
-        raise ValueError('OS boot C sources must all have explicit ProductCore INF bindings')
-    if any(path.is_symlink() for path in files.values()):
+    folder = root / 'uefi/components/os-boot'
+    files = {path.relative_to(folder).as_posix():path for path in sorted(folder.rglob('*'))
+             if path.is_file() and '__pycache__' not in path.parts}
+    if not files or any(path.is_symlink() for path in files.values()):
         raise ValueError('Canonical OS boot inputs must be ordinary owned files')
     return files
 
@@ -189,7 +190,7 @@ def prepare_os_boot(root,app):
     return {'status':'SHARED_IMPLEMENTATION_COMPILED_PLATFORM_NOT_READY',
             'platform_bound':False,'full_ddr_verified':False,'start_enabled':False,
             'configured_source_budget_bytes':OS_BOOT_SOURCE_BUDGET,
-            'sources':list(OS_BOOT_INF_SOURCES),
+            'sources':['Components/os-boot/' + name for name in files],
             'canonical_files':{name:sha(path)for name,path in sorted(files.items())},
             'shared_headers':{name:sha(path)for name,path in sorted(headers.items())}}
 
@@ -198,7 +199,7 @@ def verify_os_boot(root,app,record):
     """Freshness includes actual compiled copies, not just a canonical hash."""
     expected={name:sha(path)for name,path in sorted(os_boot_files(root).items())}
     headers={name:sha(path)for name,path in sorted(shared_boot_headers(root).items())}
-    if record.get('canonical_files')!=expected or record.get('shared_headers')!=headers or record.get('sources')!=list(OS_BOOT_INF_SOURCES):
+    if record.get('canonical_files')!=expected or record.get('shared_headers')!=headers or record.get('sources')!=['Components/os-boot/' + name for name in expected]:
         raise ValueError('Prepared shared OS boot identity differs from canonical sources')
     actual={path.relative_to(app/'Components/os-boot').as_posix():sha(path)
             for path in (app/'Components/os-boot').rglob('*')if path.is_file() and '__pycache__' not in path.parts}
@@ -208,18 +209,15 @@ def verify_os_boot(root,app,record):
         for path in (app/'core'/name,flat):
             if not path.is_file() or sha(path)!=digest:
                 raise ValueError('ProductCore shared OS boot include identity mismatch: '+name)
-    sections={};section=None
-    for line in (app/'ProductCore.inf').read_text().splitlines():
-        line=line.strip()
-        if line.startswith('[')and line.endswith(']'):section=line;sections[section]=set()
-        elif line and section:sections[section].add(line)
-    if not set(OS_BOOT_INF_SOURCES)<=sections.get('[Sources]',set()) or 'SynchronizationLib' not in sections.get('[LibraryClasses]',set()):
+    inf = app / 'ProductCore.inf'
+    if (not set(record['sources']) <= set(inf_section(inf, 'Sources')) or
+            'SynchronizationLib' not in inf_section(inf, 'LibraryClasses')):
         raise ValueError('ProductCore INF omits actual shared OS boot sources or synchronization')
     return True
 
 
-def fix_product_low_heap(text,dtb):
-    """Cold product-only carveout correction; never retag live DXE allocations."""
+def verify_product_low_heap(dtb):
+    """Check that the board DTB still reserves the regions excluded from the DXE heap."""
     from plan_piano_dram import extract_dt
     dt=extract_dt(dtb)
     expected={'/reserved-memory/adspslpi_region@9ee00000':(0xB8200000,0xBD980000),
@@ -228,38 +226,32 @@ def fix_product_low_heap(text,dtb):
         rows=[row for row in dt['fixed']if row['path']==path]
         if len(rows)!=1 or (rows[0]['base'],rows[0]['end'])!=bounds or not rows[0]['no_map']:
             raise ValueError('Product low heap fixed owner changed: '+path)
-    old='  {"DXE_Heap", 0xBD930000, 0x1A6D0000, AddMem, 0, 0x703C07, 7, WRITE_BACK_XN},'
-    new='''  {"Piano_ADSP_Heap_Conflict", 0xBD930000, 0x50000, HobOnlyNoCacheSetting, 5, 0x703C07, 0, WRITE_BACK_XN},
-  {"DXE_Heap", 0xBD980000, 0x174A3000, AddMem, 0, 0x703C07, 7, WRITE_BACK_XN},
-  {"Piano_HWFence_Reserved", 0xD4E23000, 0x2DD000, HobOnlyNoCacheSetting, 5, 0x703C07, 0, WRITE_BACK_XN},
-  {"DXE_Heap_Upper", 0xD5100000, 0x2F00000, AddMem, 0, 0x703C07, 7, WRITE_BACK_XN},'''
-    if text.count(old)!=1:raise ValueError('Unexpected original product DXE heap row')
-    text=text.replace(old,new)
-    # NoHob already excludes DBI from the allocator; remove its misleading
-    # Conventional token without altering the inherited UC CPU attribute.
-    old='  {"DBI_Dump", 0xB81C0000, 0x5770000, NoHob, 1, 0x2, 7, UNCACHED_UNBUFFERED_XN},'
-    if text.count(old)!=1:raise ValueError('Unexpected original DBI owner row')
-    text=text.replace(old,old.replace('0x2, 7,','0x2, 0,'))
-    return text,{'phase':'COLD_BOOT_ONLY','named_hob_arena':{'base':0xBD980000,'end':0xD4E23000},
+    return {'phase':'COLD_BOOT_ONLY','named_hob_arena':{'base':0xBD980000,'end':0xD4E23000},
                  'upper_resource':{'base':0xD5100000,'end':0xD8000000},
                  'excluded_from_phit_allocator_and_cpu_map':[[0xBD930000,0xBD980000],[0xD4E23000,0xD5100000]],
                  'other_native_cache_attributes_changed':False,'high_ddr_added':False}
 
 
-def pinned_firmware(root,name):
-    """One blob from the tracked firmware components, named by its rootfs path"""
-    base=Path(root)/PIANO_FIRMWARE
-    for manifest in sorted(base.glob('*/manifest.json')):
-        data=json.loads(manifest.read_text())
-        directory=PurePosixPath(data.get('directory','.'))
-        for filename,item in data['files'].items():
-            if (directory/PurePosixPath(filename)).as_posix()!=name:continue
-            content=(manifest.parent/filename).read_bytes()
-            digest=hashlib.sha256(content).hexdigest()
-            if len(content)!=item['bytes'] or digest!=item['sha256']:
-                raise ValueError(name+' differs from its firmware manifest')
-            return content,digest
-    raise ValueError('Firmware not found in tracked components: '+name)
+def embedded_firmware_files():
+    """Repository paths consumed when generating the keyboard and touch headers."""
+    images = set(EMBEDDED_FIRMWARE.values())
+    manifests = {path.with_name('manifest.json') for path in images}
+    return sorted(path.as_posix() for path in images | manifests)
+
+
+def pinned_firmware(root, name):
+    """Load a tracked firmware image by its Linux firmware name."""
+    path = Path(root) / EMBEDDED_FIRMWARE[name]
+    manifest = json.loads(path.with_name('manifest.json').read_text())
+    directory = PurePosixPath(manifest.get('directory', '.'))
+    item = manifest['files'].get(path.name)
+    if (directory / path.name).as_posix() != name or item is None:
+        raise ValueError('Firmware not found in tracked components: ' + name)
+    content = path.read_bytes()
+    digest = hashlib.sha256(content).hexdigest()
+    if len(content) != item['bytes'] or digest != item['sha256']:
+        raise ValueError(name + ' differs from its firmware manifest')
+    return content, digest
 
 
 def c_array(name,raw):
@@ -316,7 +308,7 @@ def backend_status():
       'persistent_variables':{'status':'PERSIST_FILE_BOOT_SERVICES','path':'persist/sunuefi/nvram-{a,b}.bin','ordinary_nv_restored_via':'SetVariable','physical_evidence':'two CRC-checked copies saved and restored across product reboots; clean ext4 unmount before Linux handoff','runtime_nv_set_supported':False,'authenticated_variables_persisted':False,'standard_fvb_activated':False},
       'uefi_shell':{'status':'RESIDENT_STANDARD_SHELL','physical_evidence':'product Shell and menu navigation with Fastboot responding','startup_options':'-nostartup -nointerrupt -nomap'},
       'setup_hii':{'status':'RESIDENT_STANDARD_UIAPP','physical_evidence':'Chinese scaled setup and cooperative return to menu'},
-      'simpleinit':{'status':'RESIDENT_PRODUCT_GUI','defaults':'config/simpleinit.static.uefi.cfg','user_settings':'persist/sunuefi/simpleinit.uefi.cfg','physical_evidence':'landscape Chinese menu; user config created automatically; existing Linux booted'},
+      'simpleinit':{'status':'RESIDENT_PRODUCT_GUI','defaults':'config/simpleinit.static.uefi.cfg','user_settings':'UEFI variable SimpleInitConfig','physical_evidence':'landscape Chinese menu; existing Linux booted'},
       'usb_device_fastboot':{'status':'RESIDENT_SERVICE','physical_evidence':'Fastboot responds in product menu, Setup and Shell; clean DMA/SMMU/clock retirement before Linux','navigation_commands':['oem setup','oem shell','oem simpleinit'],'navigation_physical_validation':True,'current_download_limit_bytes':67108864,'target_download_limit_bytes':1073741824,'known_issue':'first Shell bulk-IN response has stalled on-device; reconnection behavior not resolved'},
       'usb_host':{'status':'IMPLEMENTED_UNTESTED','role':'device (Fastboot) by default; xHCI host while the PMIH010X Type-C status reports an attached sink and a UI waits for input',
         'dma':'owned USB0 SMMU domain; WC common buffers, 1 MiB bounce arena for streaming','mass_storage':'READ_ONLY','vbus_control':False,
@@ -386,98 +378,12 @@ def native_modules(root,app,inputs=None):
     return '\n'.join(ffs)+'\n',identities
 
 
-def core_inf():
-    return '''[Defines]
-  INF_VERSION = 0x00010005
-  BASE_NAME = PianoProductCore
-  FILE_GUID = '''+CORE_GUID+'''
-  MODULE_TYPE = UEFI_APPLICATION
-  VERSION_STRING = 0.1
-  ENTRY_POINT = PianoProductCoreEntry
-[Sources]
-'''+''.join('  '+name+'\n' for name in (*SOURCE_NAMES,*COMPONENT_C_SOURCES,*OS_BOOT_INF_SOURCES,*OBSERVATION_INF_SOURCES,*LATE_HANDOFF_INF_SOURCES))+'''[Packages]
-  MdePkg/MdePkg.dec
-  MdeModulePkg/MdeModulePkg.dec
-  QcomPkg/QcomPkg.dec
-  CryptoPkg/CryptoPkg.dec
-  SiliciumPkg/SiliciumPkg.dec
-[LibraryClasses]
-  UefiApplicationEntryPoint
-  UefiLib
-  UefiBootManagerLib
-  UefiBootServicesTableLib
-  UefiRuntimeServicesTableLib
-  MemoryMapLib
-  BaseMemoryLib
-  BaseLib
-  BaseCryptLib
-  FdtLib
-  DebugLib
-  PrintLib
-  IoLib
-  CacheMaintenanceLib
-  DxeServicesTableLib
-  DxeServicesLib
-  SerialPortLib
-  ArmSmcLib
-  TimerLib
-  MemoryAllocationLib
-  DevicePathLib
-  PcdLib
-  PianoProductPumpLib
-  SynchronizationLib
-  HobLib
-[Guids]
-  gEfiGlobalVariableGuid
-  gEfiConsoleInDeviceGuid
-  gEfiEventExitBootServicesGuid
-  gEfiEventBeforeExitBootServicesGuid
-  gEfiFileInfoGuid
-  gEfiFileSystemInfoGuid
-  gFdtTableGuid
-  gLinuxEfiInitrdMediaGuid
-[Protocols]
-  gEfiGraphicsOutputProtocolGuid
-  gEfiAbsolutePointerProtocolGuid
-  gEfiSimplePointerProtocolGuid
-  gEfiSerialIoProtocolGuid
-  gEfiUsb2HcProtocolGuid
-  gEfiUsbIoProtocolGuid
-  gEfiBlockIoProtocolGuid
-  gEfiDiskIoProtocolGuid
-  gEfiSimpleTextInProtocolGuid
-  gEfiSimpleTextInputExProtocolGuid
-  gEfiDevicePathProtocolGuid
-  gEfiCpuArchProtocolGuid
-  gEfiLoadedImageProtocolGuid
-  gEfiLoadFileProtocolGuid
-  gEfiLoadFile2ProtocolGuid
-  gEfiWatchdogTimerArchProtocolGuid
-  gEdkiiPlatformSpecificResetHandlerProtocolGuid
-  gEfiPartitionInfoProtocolGuid
-  gEfiPciIoProtocolGuid
-  gEfiSimpleFileSystemProtocolGuid
-  gEfiFirmwareVolume2ProtocolGuid
-  gEfiHiiDatabaseProtocolGuid
-  gEfiHiiStringProtocolGuid
-  gEfiHiiFontProtocolGuid
-  gEfiHiiConfigRoutingProtocolGuid
-  gEfiFormBrowser2ProtocolGuid
-  gEdkiiFormDisplayEngineProtocolGuid
-  gEfiVariableArchProtocolGuid
-  gEfiVariableWriteArchProtocolGuid
-'''
-
-
 def prepare(root=ROOT):
     contract=validate(json.loads((root/'config/piano-product.json').read_text()))
     inputs=vendor_inputs.load(root)
     vendor_record=vendor_inputs.record(root,inputs)
     source=root/'uefi/core'
-    missing=[name for name in SOURCE_NAMES if not core_source(name, root).is_file()]
-    if missing:raise ValueError('Actual product core sources missing: '+', '.join(missing))
-    os_boot_files(root)
-    observation_files(root)
+    sources = product_sources(root)
     handoff_hooks=prepare_handoff(root,apply=True)
     prepare_pump(root,apply=True)
     from prepare_product_ui import prepare as prepare_ui
@@ -488,23 +394,16 @@ def prepare(root=ROOT):
     header,app_identity=digest_header(product_app/'SimpleInit.efi')
     raw=(product_app/'SimpleInit.efi').read_bytes()
     (product_app/'app-payload.bin').write_bytes(struct.pack('<16sIIQ32s',b'SUNUEFI-APPv1\0',1,64,len(raw),hashlib.sha256(raw).digest())+raw)
-    target=root/'uefi/platforms/pianoProductPkg'
-    if target.exists():shutil.rmtree(target)
-    shutil.copytree(root/'uefi/platforms/pianoProbePkg',target)
-    for path in target.rglob('*'):
-        if path.is_file() and path.suffix in ('.c','.h','.inf','.dsc','.dec','.fdf','.py'):
-            path.write_text(path.read_text().replace('pianoProbe','pianoProduct'))
-    for suffix in ('dsc','dec','fdf'):(target/f'pianoProbe.{suffix}').rename(target/f'pianoProduct.{suffix}')
-    shutil.rmtree(target/'Library/Stage0BootManagerLib')
-    shutil.rmtree(target/'Library/RamLogSerialPortLib')
+    target = stage_platform(root)
+    display_test = os.environ.get('SUNUEFI_DISPLAY_DIAGNOSTIC', '0')
+    flags = compile_flags(target, display_test)
     shutil.copytree(root/'uefi/components/product-support',target,dirs_exist_ok=True)
     shutil.copytree(root/'uefi/components/android-boot/Applications/AndroidBoot',target/'Applications/AndroidBoot',dirs_exist_ok=True)
     shutil.copyfile(root/'uefi/components/android-boot/Include/PianoAndroidHandoff.h',target/'Applications/AndroidBoot/PianoAndroidHandoff.h')
-    shutil.copytree(root/'uefi/components/unixnu/Drivers/PianoPayloadDxe',target/'Drivers/PianoPayloadDxe',dirs_exist_ok=True)
-    shutil.copyfile(root/'uefi/components/unixnu/Include/PianoUnixnuHandoff.h',target/'Drivers/PianoPayloadDxe/PianoUnixnuHandoff.h')
     shutil.copytree(root/'uefi/components/acpi',target/'AcpiTables')
-    app=target/'Applications/ProductCore';app.mkdir(parents=True)
-    for name in SOURCE_NAMES:shutil.copyfile(core_source(name, root),app/name)
+    shutil.copytree(root/'uefi/components/smbios',target/'Library/PianoSmBiosTableLib')
+    app = target / 'Applications/ProductCore'
+    stage_core_sources(root, app, sources)
     from fdt import read_fdt
     nodes=read_fdt((root/vendor_inputs.XBL_DTB).read_bytes())['tree']
     tables=[props['table'] for path,props in nodes.items()
@@ -521,19 +420,14 @@ def prepare(root=ROOT):
         '// Generated from the fixed Piano XBL DTB; no per-device identity.\n'
         'STATIC CONST struct {UINT32 Offset,Value;} mPianoUsbSsPhy[]={\n'+
         ''.join(f'  {{0x{offset:x},0x{value:x}}},\n' for offset,value in ss_pairs)+'};\n')
-    shared=[path for path in source.rglob('*') if path.is_file() and path.suffix in ('.h','.inc')]
+    shared=shared_boot_headers(root).values()
     if len({path.name for path in shared})!=len(shared):
         raise ValueError('Duplicate core header name across subsystems')
     for path in shared:
         shutil.copyfile(path,app/path.name)
-        nested=app/'core'/path.relative_to(source)
-        nested.parent.mkdir(parents=True,exist_ok=True)
-        shutil.copyfile(path,nested)
     shutil.copytree(source/'Protocol',app/'Protocol')
     shutil.copyfile(source/'Protocol/PianoRawPartitionWrite.h',
                     root/'upstream/Mu-Silicium/Mu_Basecore/MdePkg/Include/Protocol/PianoRawPartitionWrite.h')
-    for component,names in PRODUCT_COMPONENTS.items():
-        for name in names:shutil.copyfile(root/'uefi/components'/component/name,app/name)
     pogo_firmware=prepare_pogo_firmware(root,app)
     touch_firmware=prepare_touch_firmware(root,app)
     shutil.copyfile(root/'uefi/components/nv/Include/Protocol/PianoNvFile.h',app/'Protocol/PianoNvFile.h')
@@ -541,124 +435,40 @@ def prepare(root=ROOT):
     late_provider=stage_provider(root,app)
     late_provider['root_initialization_bound']=True
     late_provider['os_image_armed']=False
-    observation=prepare_observation_families(root,app)
+    observation=observation_record(sources)
     (app/'PianoProductSimpleInitDigest.h').write_text(header)
     (app/'PianoSimpleInitBootGuid.h').write_text(simpleinit_boot_guid_header(root))
     shutil.copyfile(root/'upstream/Mu-Silicium/Mu_Basecore/MdeModulePkg/Universal/Console/GraphicsConsoleDxe/PianoChineseGlyphs.h',app/'PianoChineseGlyphs.h')
-    (app/'ProductCore.inf').write_text(core_inf())
     from firmware.prepare_ext4 import prepare as prepare_ext4
-    ext4_library=prepare_ext4(root,target)
+    prepare_ext4(root,target)
     verify_os_boot(root,app,os_boot)
-    verify_observation_families(root,app,observation)
+    verify_observation_families(sources,app,observation)
     verify_provider(root,app,late_provider)
     native_fdf,native_id=native_modules(root,app,inputs)
-    memory=target/'Library/MemoryMapLib/MemoryMapLib.c';text=memory.read_text()
-    text,low_memory_contract=fix_product_low_heap(text,inputs['board_dtb'])
-    anchor='  {"CRYPTO0_CRYPTO",'
-    if text.count(anchor)!=1:raise ValueError('Unexpected product MMIO map anchor')
-    text=text.replace(anchor,'  {"UFS_HCI", 0x1D84000, 0x3000, AddDev, 1, 0x400, 11, NS_DEVICE},\n'
-        '  {"Piano_USB2_PHY", 0x88E3000, 0x1000, AddDev, 1, 0x400, 11, NS_DEVICE},\n'
-        '  {"Piano_USB3_PHY", 0x88E8000, 0x3000, AddDev, 1, 0x400, 11, NS_DEVICE},\n'+anchor)
-    old='  {"Display_Demura", 0xA3500000, 0x2C80000, AddMem, 5, 0x703C07, 0, WRITE_THROUGH_XN},'
-    if text.count(old)!=1:raise ValueError('Unexpected product ramoops map')
-    text=text.replace(old,'  {"Piano_Ramoops", 0xA3500000, 0x400000, AddMem, 5, 0x703C07, 0, UNCACHED_UNBUFFERED_XN},\n'
-        '  {"Display_Demura_Tail", 0xA3900000, 0x2880000, AddMem, 5, 0x703C07, 0, WRITE_THROUGH_XN},')
-    text,display_candidate=display_mapping.prepare(root,text)
-    display_contract={'candidate':display_candidate,'compiled_into_product':True,
+    low_memory_contract=verify_product_low_heap(inputs['board_dtb'])
+    display_contract={'mapping':display_mapping.inspect(root),'compiled_into_product':True,
                       'hardware_verified':False,'register_access_authorized':False}
-    memory.write_text(text)
     verify_display_mapping(root,target,display_contract)
-    dsc=target/'pianoProduct.dsc';text=dsc.read_text().replace('183A8587-C1F1-5FDD-8E2A-127FB6BD81A4','5E182CB1-63D4-44B5-AF6E-C23959625BA1')
-    text=text.replace('pianoProductPkg/Library/Stage0BootManagerLib/Stage0BootManagerLib.inf','pianoProductPkg/Library/ProductBootManagerLib/ProductBootManagerLib.inf')
-    text=text.replace('pianoProductPkg/Library/RamLogSerialPortLib/FrameBufferSerialPortLib.inf','pianoProductPkg/Library/RamOnlySerialPortLib/RamOnlySerialPortLib.inf')
-    text=text.replace('# Stage 0: no persistent variables, storage, capsules or OS boot.','# Single product integration candidate; unfinished backends reported explicitly.')
-    text+='''
-[LibraryClasses.common.DXE_CORE, LibraryClasses.common.DXE_DRIVER, LibraryClasses.common.UEFI_DRIVER, LibraryClasses.common.UEFI_APPLICATION]
-  PianoProductPumpLib|MdePkg/Library/PianoProductPumpLib/PianoProductPumpLib.inf
-[LibraryClasses.common.DXE_CORE]
-  PianoProductExitLib|MdePkg/Library/PianoProductExitLib/PianoProductExitLib.inf
-[LibraryClasses]
-  RealTimeClockLib|pianoProductPkg/Library/UnsupportedRealTimeClockLib/UnsupportedRealTimeClockLib.inf
-  BootLogoLib|MdeModulePkg/Library/BootLogoLib/BootLogoLib.inf
-  ShellLib|ShellPkg/Library/UefiShellLib/UefiShellLib.inf
-  ShellCommandLib|ShellPkg/Library/UefiShellCommandLib/UefiShellCommandLib.inf
-  HandleParsingLib|ShellPkg/Library/UefiHandleParsingLib/UefiHandleParsingLib.inf
-  BcfgCommandLib|ShellPkg/Library/UefiShellBcfgCommandLib/UefiShellBcfgCommandLib.inf
-[Components]
-  # FAT filename collation falls back to the provided EnglishDxe service.
-  # Keep zh-CN as the platform/UI default; it must not prevent FAT mounting.
-  FatPkg/EnhancedFatDxe/Fat.inf {
-    <PcdsFixedAtBuild>
-      gEfiMdePkgTokenSpaceGuid.PcdUefiVariableDefaultPlatformLang|"en-US"
-  }
-  MdeModulePkg/Logo/LogoDxe.inf
-  MdeModulePkg/Bus/Pci/XhciDxe/XhciDxe.inf
-  MdeModulePkg/Bus/Usb/UsbMouseDxe/UsbMouseDxe.inf
-  pianoProductPkg/Drivers/PianoGopDxe/PianoGopDxe.inf
-  pianoProductPkg/Applications/ProductCore/ProductCore.inf {
-    <LibraryClasses>
-      NULL|'''+ext4_library+'''
-      BaseCryptLib|OpensslPkg/Library/BaseCryptLib/BaseCryptLib.inf
-      OpensslLib|OpensslPkg/Library/OpensslLib/OpensslLib.inf
-      IntrinsicLib|CryptoPkg/Library/IntrinsicLib/IntrinsicLib.inf
-      RngLib|MdePkg/Library/BaseRngLibNull/BaseRngLibNull.inf
-  }
-  ShellPkg/Application/Shell/Shell.inf {
-    <PcdsFixedAtBuild>
-      gEfiShellPkgTokenSpaceGuid.PcdShellLibAutoInitialize|FALSE
-      gEfiShellPkgTokenSpaceGuid.PcdShellSupportLevel|3
-      gEfiShellPkgTokenSpaceGuid.PcdShellProfileMask|0x01
-    <LibraryClasses>
-      NULL|ShellPkg/Library/UefiShellLevel1CommandsLib/UefiShellLevel1CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellLevel2CommandsLib/UefiShellLevel2CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellLevel3CommandsLib/UefiShellLevel3CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellDriver1CommandsLib/UefiShellDriver1CommandsLib.inf
-      NULL|ShellPkg/Library/UefiShellInstall1CommandsLib/UefiShellInstall1CommandsLib.inf
-  }
-'''
-    text+='  pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE+'\n'
-    text+='  pianoProductPkg/'+ANDROID_BOOT_MODULE+'\n'
-    text+='''
-!ifdef UNIXNU
-[LibraryClasses]
-  UniXNULib|UniXNUPkg/Library/UniXNULib/UniXNULib.inf
-[Components]
-  pianoProductPkg/'''+UNIXNU_PAYLOAD_MODULE+'''
-'''+''.join('  '+m+'\n' for m in UNIXNU_EXTERNAL_MODULES)+'''!endif
-'''
-    text+='  '+ACPI_TABLES+'\n'
-    text+=SETUP_DSC_ADDITIONS
-    # All service flags bind actual product implementations; diagnostics are
-    # not dispatched. FETCH enables the shared live SMMU storage guard.
-    display_test=os.environ.get('SUNUEFI_DISPLAY_DIAGNOSTIC','0')
-    if display_test not in ('0','1','2'):raise ValueError('SUNUEFI_DISPLAY_DIAGNOSTIC must be 0, 1 or 2')
-    flags=PRODUCT_FLAGS+('PIANO_PRODUCT_DISPLAY_TEST='+display_test,)
-    text+='\n[BuildOptions]\n  GCC:*_CLANGPDB_AARCH64_CC_FLAGS = '+ ' '.join('-D'+flag for flag in flags)+'\n'
-    dsc.write_text(text)
-    fdf=target/'pianoProduct.fdf';text=fdf.read_text().replace('# Host-only stage-0 diagnostic; NOT hardware validated.','# Single PianoUEFI product integration candidate; INCOMPLETE_NOT_RELEASE.')
-    text=text.replace('SiliciumPkg/Drivers/SimpleFbDxe/SimpleFbDxe.inf','pianoProductPkg/Drivers/PianoGopDxe/PianoGopDxe.inf')
-    modules=DISK_MODULES+HOST_MODULES+ACPI_MODULES+SETUP_FV_MODULES+(
-        BOOT_PICKER_MODULE,'pianoProductPkg/'+SIMPLEINIT_BOOT_MODULE,'pianoProductPkg/'+ANDROID_BOOT_MODULE,'MdeModulePkg/Logo/LogoDxe.inf',
-        'ShellPkg/Application/Shell/Shell.inf','pianoProductPkg/Applications/ProductCore/ProductCore.inf')
-    text=text.replace('!include SiliciumPkg/Common.fdf.inc',''.join('  INF '+module+'\n' for module in modules)+
-        '  INF RuleOverride = ACPITABLE '+ACPI_TABLES+'\n'+native_fdf+'\n!ifdef UNIXNU\n  INF pianoProductPkg/'+UNIXNU_PAYLOAD_MODULE+'\n'+''.join('  INF '+m+'\n' for m in UNIXNU_EXTERNAL_MODULES)+'!endif\n!include SiliciumPkg/Common.fdf.inc')
-    fdf.write_text(text)
+    (target / 'NativeDrivers.fdf.inc').write_text(native_fdf)
     early_memory=prepare_early_memory(root,target)
     verify_early_memory(root,target,early_memory)
+    verify_core_sources(root, app, sources)
     staged=root/'upstream/Mu-Silicium/Platforms/Xiaomi/pianoProductPkg'
     if staged.exists():shutil.rmtree(staged)
     shutil.copytree(target,staged)
     verify_early_memory(root,staged,early_memory)
+    verify_core_sources(root, staged/'Applications/ProductCore', sources)
     verify_display_mapping(root,staged,display_contract)
     verify_os_boot(root,staged/'Applications/ProductCore',os_boot)
-    verify_observation_families(root,staged/'Applications/ProductCore',observation)
+    verify_observation_families(sources,staged/'Applications/ProductCore',observation)
     verify_provider(root,staged/'Applications/ProductCore',late_provider)
     manifest={'target':'product','artifact':contract['artifact'],'status':'INCOMPLETE_NOT_RELEASE',
       'features':contract['features'],'shared_core':True,'entry_points':contract['entry_points'],'entry_policy_only':True,
       'fastboot_mode':'resident_background','fastboot_surfaces':contract['fastboot']['available_in'],
       'default_application':'SimpleInit','setup_key':'F12','diagnostic_reboot_timer':False,
       'backend_initialization_required':True,'backends':backend_status(),'runtime_readiness':'NOT_PRODUCT_DEVICE_VALIDATED',
-      'service_compile_flags':list(flags),'display_diagnostic':display_test!='0','clock_init_trace':display_test=='2','sources':list((*SOURCE_NAMES,*COMPONENT_C_SOURCES,*OS_BOOT_INF_SOURCES,*OBSERVATION_INF_SOURCES)),'native_foundation':native_id,'os_boot':os_boot,'dxe_observation':observation,'early_memory':early_memory,
+      'service_compile_flags':list(flags),'display_diagnostic':display_test!='0','clock_init_trace':display_test=='2',
+      'sources':list(sources),'native_foundation':native_id,'os_boot':os_boot,'dxe_observation':observation,'early_memory':early_memory,
       'simpleinit':simpleinit,'simpleinit_payload':app_identity,'ui_hooks':ui,'pump_hooks':prepare_pump(root,apply=False),
       'low_memory_contract':low_memory_contract,'pogo_mcu_firmware':pogo_firmware,'touch_firmware':touch_firmware,
       'display_mapping':display_contract,

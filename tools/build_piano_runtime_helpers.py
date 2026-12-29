@@ -318,7 +318,7 @@ def pen_kernel_inputs(kernel, firmware_root):
     options = dict(re.findall(r'^(CONFIG_[A-Z0-9_]+)=(.*)$', config, re.M))
     touch, hid = (options.get(name) for name in
                   ('CONFIG_TOUCHSCREEN_NT36532E_SPI', 'CONFIG_HID_XIAOMI'))
-    if (touch not in ('y', 'm') or hid not in ('y', 'm') or
+    if (options.get('CONFIG_TOUCHSCREEN_NT36532E_PEN') != 'y' or touch not in ('y', 'm') or hid not in ('y', 'm') or
             (touch == 'y' and hid == 'm') or options.get('CONFIG_FW_LOADER') != 'y'):
         raise ValueError('The matched kernel cannot reach pen decoding, HID or firmware loading')
     symbols = {fields[1] for line in (build / 'Module.symvers').read_text().splitlines()
@@ -452,7 +452,7 @@ def stage(output,destination,*,ram_boot=False,include_camera=False):
     if not destination.resolve().is_relative_to(ROOT/'build/distros'):raise ValueError('Stage only into a derived workspace distro')
     manifest=json.loads((output/'manifest.json').read_text());files=manifest['runtime_files'];release=manifest['kernel']['release']
     if not re.fullmatch(r'[a-zA-Z0-9_.+-]{1,128}',release):raise ValueError('Unsafe runtime kernel release')
-    expected={row[2]for row in PUBLIC_SOURCES.values()}|PEN_RUNTIME_PATHS
+    expected={row[2]for row in PUBLIC_SOURCES.values()}|PEN_RUNTIME_PATHS|{'usr/libexec/xiaomi-keyboard-auth'}
     if ram_boot:
         expected.add((Path('usr/lib/firmware')/TOPOLOGY_PATH).as_posix())
     if ram_boot or include_camera:
@@ -537,6 +537,15 @@ def build(args):
     inputs[str(public/'scripts/build-topology.sh')]=sha(public/'scripts/build-topology.sh')
     inputs.update(identity['inputs']);output.mkdir(parents=True);log=output/'build.log';files={};commands=[]
     flags=[tools/'clang','--target=aarch64-linux-gnu','--sysroot='+str(sysroot),'--gcc-toolchain='+str(sysroot/'usr'),'-O2','-Wall','-Wextra','-Werror']
+    import shlex
+    keyboard = ROOT / 'linux/userspace/keyboard-auth'
+    for source_file in keyboard.iterdir():
+        if source_file.is_file():
+            inputs[str(source_file)] = sha(source_file)
+    run(['make', '-C', keyboard, 'OUT=' + str(output),
+         'CC=' + shlex.join(map(str, flags)), 'LDFLAGS=-static -fuse-ld=lld'], env, log)
+    auth = output / 'xiaomi-keyboard-auth'
+    files['usr/libexec/xiaomi-keyboard-auth'] = dict(verify_elf(auth), file=auth.name, mode=0o755)
     touch_source,touch_provenance=derive_touch_source(public,output)
     pen_files,pen_record=build_pen_core(
         output,flags,sysroot,env,qemu,kernel=identity,firmware_root=args.firmware_root)
@@ -556,7 +565,6 @@ def build(args):
         row.update({'file':name,'mode':0o755,'source_sha256':pin,'entry_sha256':sha(entry),'compile_exit_code':0,'help_exit_code':help_result.returncode,'help_no_device_access':True});files[destination]=row
         if name=='piano-touch-view':row.update(touch_provenance)
     wrapper=output/'host-bin';wrapper.mkdir();exe=wrapper/'alsatplg';launch=[alsa['loader'],'--library-path',str(alsa_root/'usr/lib/x86_64-linux-gnu'),str(alsa_root/'usr/bin/alsatplg')]
-    import shlex
     exe.write_text('#!/bin/sh\nexec '+shlex.join(launch)+' "$@"\n');exe.chmod(0o755);top_env=env.copy();top_env['PATH']=str(wrapper)+os.pathsep+top_env['PATH']
     tplg=build_topology(public,args.macros.resolve(),output/'firmware',top_env)
     if sha(tplg)!=TOPOLOGY_PIN:raise ValueError('Public topology differs from validated repeat build')

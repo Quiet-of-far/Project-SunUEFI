@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "component": "piano-device-config",
-  "version": "0.1.8",
+  "version": "0.1.9",
   "source": {
     "url": "https://github.com/blu-sharky/debian-piano.git",
     "commit": "25babfe3ff5d8ddee98b1e0ea88152d69a0c01b1"
@@ -376,20 +376,6 @@
     },
     {
       "group": "common",
-      "path": "etc/udev/rules.d/79-piano-pen-touch-group.rules",
-      "type": "file",
-      "mode": "0644",
-      "uid": 0,
-      "gid": 0,
-      "source": "linux/bsp/common/etc/udev/rules.d/79-piano-pen-touch-group.rules",
-      "source_component": "Project SunUEFI",
-      "source_git_mode": "100644",
-      "license": "MIT",
-      "sha256": "13001fcc77d4a1823b7c43e93f808e8294527636f50fc15d4876fa95f8816664",
-      "source_sha256": "13001fcc77d4a1823b7c43e93f808e8294527636f50fc15d4876fa95f8816664"
-    },
-    {
-      "group": "common",
       "path": "etc/udev/rules.d/79-piano-touch.rules",
       "type": "file",
       "mode": "0644",
@@ -513,6 +499,62 @@
       "license": "MIT",
       "sha256": "35e0fce9724db4cfb1003321fd73e4217f9f3d50b78a856cea5a649c5ec9cff7",
       "source_sha256": "8f969f57d8a9c320d8133deb187a70861150b8e314e9d0c6f39aab8ba83d24c9"
+    },
+    {
+      "group": "common",
+      "path": "etc/udev/rules.d/79-piano-pen-touch-group.rules",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/etc/udev/rules.d/79-piano-pen-touch-group.rules",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "73764ece2d5f6e683dac03784ef10be1136a50ae17fa28651f49fd9cbdca5be3",
+      "source_sha256": "73764ece2d5f6e683dac03784ef10be1136a50ae17fa28651f49fd9cbdca5be3"
+    },
+    {
+      "group": "common",
+      "path": "etc/udev/rules.d/79-piano-gpu.rules",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "source": "linux/bsp/common/etc/udev/rules.d/79-piano-gpu.rules",
+      "source_component": "Project SunUEFI",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "sha256": "72bec833dff13ba537628b995ae6326e4f905cad6eff34d202cd24135484a024",
+      "source_sha256": "72bec833dff13ba537628b995ae6326e4f905cad6eff34d202cd24135484a024"
+    },
+    {
+      "group": "keyboard-auth",
+      "path": "usr/lib/udev/rules.d/74-xiaomi-keyboard-auth.rules",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "444ba6e86c6f610d4615ab7eb01ae6cfe224c8fa847d0ad365e56c2e5a458da3",
+      "source": "linux/bsp/optional/keyboard-auth/usr/lib/udev/rules.d/74-xiaomi-keyboard-auth.rules",
+      "source_sha256": "444ba6e86c6f610d4615ab7eb01ae6cfe224c8fa847d0ad365e56c2e5a458da3",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "source_component": "Project SunUEFI"
+    },
+    {
+      "group": "keyboard-auth",
+      "path": "usr/lib/systemd/system/xiaomi-keyboard-auth.service",
+      "type": "file",
+      "mode": "0644",
+      "uid": 0,
+      "gid": 0,
+      "sha256": "b3f6a08a5a769c8f08f7aa4cb115fe11ec936ee617ae6d71d83c4c331173b1aa",
+      "source": "linux/bsp/optional/keyboard-auth/usr/lib/systemd/system/xiaomi-keyboard-auth.service",
+      "source_sha256": "b3f6a08a5a769c8f08f7aa4cb115fe11ec936ee617ae6d71d83c4c331173b1aa",
+      "source_git_mode": "100644",
+      "license": "MIT",
+      "source_component": "Project SunUEFI"
     }
   ],
   "excluded": [

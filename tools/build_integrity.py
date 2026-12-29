@@ -7,7 +7,7 @@ from pathlib import Path
 import uuid
 from firmware_workspace import active_root, validate_sources
 
-NAMES={'stage0':'piano','probe':'pianoProbe','linux':'pianoLinux','gui':'pianoGui','product':'pianoProduct'}
+NAMES={'stage0':'piano','probe':'pianoProbe','linux':'pianoLinux','product':'pianoProduct'}
 
 def output_names(profile):
     return ('SunUEFI-piano.fd','BootShim.bin') if profile=='product' else ('piano-stage0.fd','BootShim.bin')
@@ -44,27 +44,35 @@ def inputs(root,profile):
         pump_record=pump(root,apply=False);ui_record=ui(root,apply=False)
         files.update(root/path for path in (*pump_record['files'],*ui_record['files']))
         files.update(root/path for path in nv_guard(root,apply=False)['files'])
-        from prepare_product import (SOURCE_NAMES, PRODUCT_COMPONENTS, os_boot_files,
-                                     verify_os_boot, observation_files,
-                                     verify_observation_families, verify_display_mapping,
-                                     early_dxe_files)
+        from core_source import PRODUCT_CORE_INF, product_sources
+        from prepare_product import (PREPARED_PLATFORM, platform_inputs, component_headers, early_dxe_files, os_boot_files,
+                                     embedded_firmware_files, shared_boot_headers, verify_core_sources, verify_display_mapping,
+                                     verify_observation_families, verify_os_boot)
+        for source, name in platform_inputs(root):
+            files.add(source)
+            for copy in (root / PREPARED_PLATFORM / name, platform / name):
+                if not copy.is_file() or copy.is_symlink() or sha(copy) != sha(source):
+                    raise ValueError('Stale product platform file: ' + str(name))
+        sources = product_sources(root)
+        files.add(root / PRODUCT_CORE_INF)
+        files.update(sources.values())
+        files.update(component_headers(root, sources))
+        files.update(root / name for name in embedded_firmware_files())
         files.update(early_dxe_files(root))
-        canonical=root/'uefi/core'
-        from core_source import core_source
-        files.update(core_source(name, root) for name in SOURCE_NAMES)
-        files.update(root/'uefi/components'/component/name
-                     for component,names in PRODUCT_COMPONENTS.items() for name in names)
-        files.update(path for path in canonical.rglob('*') if path.is_file() and path.suffix in ('.h','.inc'))
+        files.update(shared_boot_headers(root).values())
         files.update(os_boot_files(root).values())
-        prepared=json.loads((root/'build/product/prepared-manifest.json').read_text());os_boot=prepared.get('os_boot',{})
+        prepared = json.loads((root / 'build/product/prepared-manifest.json').read_text())
+        if prepared.get('sources') != list(sources):
+            raise ValueError('Prepared source list differs from ProductCore.inf')
+        os_boot = prepared.get('os_boot', {})
         if prepared.get('vendor_inputs')!=vendor_record:
             raise ValueError('Prepared vendor inputs differ from the fixed input bundle')
-        for rows in observation_files(root).values():files.update(rows.values())
-        for app in (platform/'Applications/ProductCore',root/'uefi/platforms/pianoProductPkg/Applications/ProductCore'):
+        for app in (platform/'Applications/ProductCore',root/PREPARED_PLATFORM/'Applications/ProductCore'):
+            verify_core_sources(root, app, sources)
             verify_os_boot(root,app,os_boot)
-            verify_observation_families(root,app,prepared.get('dxe_observation',{}))
+            verify_observation_families(sources,app,prepared.get('dxe_observation',{}))
         from prepare_product_early_memory import verify as verify_early_memory, EARLY_FILES
-        for target in (platform,root/'uefi/platforms/pianoProductPkg'):
+        for target in (platform,root/PREPARED_PLATFORM):
             verify_early_memory(root,target,prepared.get('early_memory',{}))
             verify_display_mapping(root,target,prepared.get('display_mapping',{}))
         from piano_display_mapping import source_files as display_sources
@@ -79,11 +87,11 @@ def inputs(root,profile):
             path=root/name
             if not path.is_file()or sha(path)!=digest:raise ValueError('Native late handoff compiled hook stale: '+name)
             files.add(path)
-        for target in (platform,root/'uefi/platforms/pianoProductPkg'):
+        for target in (platform,root/PREPARED_PLATFORM):
             verify_provider(root,target/'Applications/ProductCore',prepared.get('late_provider',{}))
-        for folder in ('uefi/components/acpi','uefi/components/product-pump','uefi/components/product-support','uefi/components/product-handoff','uefi/components/board-identity','uefi/components/ext4','uefi/components/simple-init','uefi/components/nv','uefi/components/reset','uefi/components/usb-host','uefi/components/pogo-product','uefi/components/touch-product'):
+        for folder in ('uefi/components/acpi','uefi/components/product-pump','uefi/components/product-support','uefi/components/product-handoff','uefi/components/ext4','uefi/components/simple-init','uefi/components/nv'):
             files.update(path for path in (root/folder).rglob('*') if path.is_file())
-        for relative in ('config/piano-product.json','build/product/prepared-manifest.json',
+        for relative in ('config/piano-product.json','build/product/prepared-manifest.json','tools/core_source.py',
                          'tools/prepare_product.py','tools/build_product.sh','tools/firmware_workspace.py','tools/package_product.py',
                          'tools/prepare_product_pump.py','tools/prepare_product_ui.py','tools/prepare_product_console.py','tools/prepare_nv_runtime_guard.py','tools/prepare_product_early_memory.py','tools/prepare_product_handoff.py','tools/source_input_tail.py','tools/simpleinit_build_identity.py',
                           'tools/build_simpleinit.sh','tools/prepare_simpleinit.py','tools/firmware/prepare_ext4.py','tools/product_payload_digest.py',

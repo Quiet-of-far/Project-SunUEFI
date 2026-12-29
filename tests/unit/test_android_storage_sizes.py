@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from zipfile import ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -114,6 +115,54 @@ class AndroidStorageSizeTests(unittest.TestCase):
                 if index not in changed:
                     span = slice(index * 128, (index + 1) * 128)
                     self.assertEqual(updated.primary_entries[span], original.primary_entries[span])
+
+    def test_create_reserve_android_allocates_remaining_space_to_linux(self):
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original = fixture_gpt(512)
+            disk = self.write_disk(folder, original)
+            plan = folder / 'reserve.plan'
+            section = 16 << 20
+            run = self.run_native(disk, 'plan', 'create', 0, plan,
+                                  '--userdata-section-bytes', section,
+                                  '--reserve-android', 64)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            description = json.loads(run.stdout)
+            self.assertTrue(description['requires_userdata_shrink'])
+            self.assertEqual(description['userdata_target_bytes'], 64 << 30)
+            self.assertEqual(description['userdata_target_bytes'] % section, 0)
+            # On a 512 GiB disk with 64 GiB reserved for Android, Linux gets > 400 GiB.
+            self.assertGreater(description['target_root_bytes'], 400 << 30)
+            self.assertEqual(description['target_root_bytes'] % (1 << 20), 0)
+            updated = self.apply_plan(disk, plan, original)
+            after = {row['name']: row for row in updated.partitions}
+            self.assertEqual(after['userdata']['bytes'], 64 << 30)
+            self.assertEqual(after['sunuefi_esp']['bytes'], 512 << 20)
+            self.assertEqual(after['sunuefi_root']['bytes'], description['target_root_bytes'])
+            self.assertEqual(after['sunuefi_esp']['first'], after['userdata']['last'] + 1)
+            self.assertEqual(after['sunuefi_root']['first'], after['sunuefi_esp']['last'] + 1)
+
+            # Reject invalid reserve values (too small, above 768 GiB cap, or larger than userdata).
+            for bad in (8, 500, 769):
+                bad_plan = folder / f'bad-{bad}.plan'
+                res = self.run_native(disk, 'plan', 'create', 0, bad_plan,
+                                      '--userdata-section-bytes', section,
+                                      '--reserve-android', bad)
+                self.assertNotEqual(res.returncode, 0)
+                self.assertFalse(bad_plan.exists())
+
+    def test_create_custom_root_gib_between_presets_on_512_gib_disk(self):
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original = fixture_gpt(512)
+            disk = self.write_disk(folder, original)
+            plan = folder / 'custom.plan'
+            run = self.run_native(disk, 'plan', 'create', 384, plan,
+                                  '--userdata-section-bytes', 2 << 20)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            description = json.loads(run.stdout)
+            self.assertEqual(description['target_root_bytes'], 384 << 30)
+            self.assertGreater(description['userdata_target_bytes'], 100 << 30)
 
     def test_create_512_gib_refuses_insufficient_userdata_on_one_tib_disk(self):
         with tempfile.TemporaryDirectory(dir=self.directory) as folder:
@@ -545,4 +594,137 @@ class AndroidStorageSizeTests(unittest.TestCase):
             self.assertIn('未删除独立分区', run.stderr)
             self.assertNotIn('apply', invocation.read_text().splitlines())
             self.assertFalse((state / (job + '.gpt-backup')).exists())
+            self.assert_metadata_equal(disk, original)
+
+    def test_shell_select_auto_unwraps_single_and_nested_zip_images(self):
+        shell = os.environ.get('MKSH') or shutil.which('mksh') or shutil.which('sh')
+        if not shutil.which('unzip'):
+            self.skipTest('unzip is required for ZIP fallback test')
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original, disk, sources, _ = self.flash_fixture(folder)
+            esp_payload = (sources / 'esp.img').read_bytes()
+
+            single_zip = sources / 'SunUEFI-ESP.zip'
+            with ZipFile(single_zip, 'w') as zf:
+                zf.writestr('esp.img', esp_payload)
+
+            nested_zip = sources / 'SunUEFI-ESP-nested.zip'
+            with ZipFile(nested_zip, 'w') as zf:
+                zf.writestr('SunUEFI-ESP.zip', single_zip.read_bytes())
+
+            multi_zip = sources / 'multi.zip'
+            with ZipFile(multi_zip, 'w') as zf:
+                zf.writestr('esp.img', esp_payload)
+                zf.writestr('extra.txt', b'nope')
+
+            wrong_ext_zip = sources / 'wrong.zip'
+            with ZipFile(wrong_ext_zip, 'w') as zf:
+                zf.writestr('readme.txt', b'not an image')
+
+            module, state = folder / 'module', folder / 'state'
+            (module / 'bin').mkdir(parents=True)
+            state.mkdir(mode=0o700)
+            shutil.copyfile(ROOT / 'android/module/common.sh', module / 'common.sh')
+            script = (ROOT / 'android/module/storage-operations.sh').read_text()
+            (module / 'storage-operations.sh').write_text(script.replace(
+                'STATE=/data/adb/piano-sunuefi/storage', 'STATE=' + shlex.quote(str(state))))
+            wrappers = {
+                'piano-storage': '#!/bin/sh\nexec ' + shlex.quote(str(self.binary)) +
+                    ' "$@" --source-root ' + shlex.quote(str(sources)) +
+                    ' --selection-dir ' + shlex.quote(str(state)) +
+                    ' --offline ' + shlex.quote(str(disk)) + ' 4096\n',
+                'getprop': '#!/bin/sh\ncase "$1" in ro.product.device) echo piano;; esac\n',
+                'id': '#!/bin/sh\necho 0\n',
+            }
+            for name, text in wrappers.items():
+                path = module / 'bin' / name
+                path.write_text(text)
+                path.chmod(0o755)
+            env = {**os.environ, 'PATH': str(module / 'bin') + ':' + os.environ['PATH']}
+
+            for archive in (single_zip, nested_zip):
+                with self.subTest(archive=archive.name):
+                    sel = subprocess.run(
+                        [shell, str(module / 'storage-operations.sh'), 'select', 'esp',
+                         archive.name.encode().hex(), str(archive.stat().st_size)],
+                        capture_output=True, text=True, env=env)
+                    self.assertEqual(sel.returncode, 0, sel.stderr)
+                    info = json.loads(sel.stdout)
+                    self.assertEqual(info['source']['name'], 'esp.img')
+                    self.assertEqual(info['source']['bytes'], len(esp_payload))
+                    # Intermediate nested directories must be cleaned up.
+                    self.assertEqual(list((state / 'unpacked-esp').glob('nested-*')), [])
+                    # The unwrapped image must plan and flash cleanly.
+                    plan = folder / f'{archive.stem}.plan'
+                    planned = self.with_sources(disk, sources, state, 'plan', 'flash', 0,
+                                                plan, '--images', 'esp')
+                    self.assertEqual(planned.returncode, 0, planned.stderr)
+                    flashed = self.run_native(disk, 'flash', plan, '--execute')
+                    self.assertEqual(flashed.returncode, 0, flashed.stderr)
+                    self.assertEqual(Path(str(disk) + '.esp').read_bytes()[:len(esp_payload)],
+                                     esp_payload)
+                    self.assert_metadata_equal(disk, original)
+
+            for bad in (multi_zip, wrong_ext_zip):
+                with self.subTest(bad=bad.name):
+                    sel = subprocess.run(
+                        [shell, str(module / 'storage-operations.sh'), 'select', 'esp',
+                         bad.name.encode().hex(), str(bad.stat().st_size)],
+                        capture_output=True, text=True, env=env)
+                    self.assertNotEqual(sel.returncode, 0)
+                    self.assertFalse((state / 'selected-esp.bin').exists())
+
+    def test_custom_non_linux_images_emit_warnings_and_flash_cleanly(self):
+        with tempfile.TemporaryDirectory(dir=self.directory) as folder:
+            folder = Path(folder)
+            original, disk, sources, selections = self.flash_fixture(folder)
+
+            # 1. Windows NTFS image in root slot -> custom_fs warning, still flashes cleanly.
+            ntfs = bytearray(65536)
+            ntfs[3:11] = b'NTFS    '
+            ntfs[510:512] = b'\x55\xaa'
+            (sources / 'root.ext4.img').write_bytes(ntfs)
+            self.select_source(disk, sources, selections, 'root')
+            plan = folder / 'ntfs.plan'
+            res = self.with_sources(disk, sources, selections, 'plan', 'flash', 0,
+                                    plan, '--images', 'root')
+            self.assertEqual(res.returncode, 0, res.stderr)
+            desc = json.loads(res.stdout)
+            self.assertTrue(desc['has_warnings'])
+            self.assertEqual(desc['warnings'], [{
+                'kind': 'root', 'code': 'custom_fs', 'fs': 'ntfs', 'label': '',
+            }])
+            flashed = self.run_native(disk, 'flash', plan, '--execute')
+            self.assertEqual(flashed.returncode, 0, flashed.stderr)
+            self.assertEqual(Path(str(disk) + '.root').read_bytes()[:len(ntfs)], bytes(ntfs))
+
+            # 2. Custom-label FAT32 ESP -> custom_label warning, still flashes cleanly.
+            esp_custom = bytearray((sources / 'esp.img').read_bytes())
+            esp_custom[71:82] = b'WIN_ARM_ESP'
+            (sources / 'esp.img').write_bytes(esp_custom)
+            self.select_source(disk, sources, selections, 'esp')
+            plan2 = folder / 'custom-esp.plan'
+            res2 = self.with_sources(disk, sources, selections, 'plan', 'flash', 0,
+                                     plan2, '--images', 'esp')
+            self.assertEqual(res2.returncode, 0, res2.stderr)
+            desc2 = json.loads(res2.stdout)
+            self.assertEqual(desc2['warnings'], [{
+                'kind': 'esp', 'code': 'custom_label', 'fs': 'fat32', 'label': 'WIN_ARM_ESP',
+            }])
+            flashed2 = self.run_native(disk, 'flash', plan2, '--execute')
+            self.assertEqual(flashed2.returncode, 0, flashed2.stderr)
+            self.assertEqual(Path(str(disk) + '.esp').read_bytes()[:len(esp_custom)], bytes(esp_custom))
+
+            # 3. Putting an NTFS system image into ESP slot -> swapped warning (not silent!).
+            (sources / 'esp.img').write_bytes(ntfs)
+            self.select_source(disk, sources, selections, 'esp')
+            plan3 = folder / 'swapped.plan'
+            res3 = self.with_sources(disk, sources, selections, 'plan', 'flash', 0,
+                                     plan3, '--images', 'esp')
+            self.assertEqual(res3.returncode, 0, res3.stderr)
+            desc3 = json.loads(res3.stdout)
+            self.assertEqual(desc3['warnings'], [{
+                'kind': 'esp', 'code': 'swapped', 'fs': 'ntfs', 'label': '',
+            }])
             self.assert_metadata_equal(disk, original)

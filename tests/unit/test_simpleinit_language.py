@@ -1,6 +1,7 @@
 """SimpleInit takes its language from PlatformLang and labels are English gettext IDs."""
 import os
 from pathlib import Path
+from firmware_patch_fixture import stage_patched_sources
 import platform
 import re
 import shutil
@@ -11,8 +12,7 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / 'tools'))
-import prepare_gui_profile
-import prepare_product_ui
+from product_ui_fixture import simpleinit_source
 import prepare_simpleinit
 BASE = ROOT / 'upstream/Mu-Silicium/Mu_Basecore'
 CATALOG = ROOT / 'uefi/components/simple-init/zh_CN.po'
@@ -29,9 +29,12 @@ def product_labels():
     menu = (ROOT / 'uefi/components/simple-init/piano_bootmenu.c').read_text(encoding='utf-8')
     labels += re.findall(r'msgbox_alert\("([^"]+)"\)', menu)
     labels += re.findall(r'filepicker_create\(\w+, "([^"]+)"\)', menu)
-    hooks = (ROOT / 'tools/prepare_product_ui.py').read_text(encoding='utf-8')
-    labels += re.findall(r"msgbox_alert\(\"([^\"]+)\"\)", hooks)
-    labels += re.findall(r"'\"([^\"]+)\",\s+ms_dir,\s+ms_boot'\)$", hooks, re.M)
+    bootmenu = simpleinit_source('src/gui/interface/core/bootmenu.c')
+    labels += re.findall(r'msgbox_alert\("([^"]+)"\)', bootmenu)
+    efi_path = simpleinit_source('src/boot/efi_path.c')
+    labels += re.findall(r'"([^"]+)",\s+ms_dir,\s+ms_boot', efi_path)
+    probe = (ROOT / 'uefi/components/simple-init/piano_boot_probe.c').read_text(encoding='utf-8')
+    labels += re.findall(r'\.title\s*=\s*"([^"]+)"', probe)
     return labels
 
 
@@ -40,6 +43,7 @@ class SimpleInitLanguageTests(unittest.TestCase):
         labels = product_labels()
         translations = product_msgids()
         self.assertIn('Boot Windows', labels)
+        self.assertIn('Boot macOS', labels)
         self.assertIn('Restart failed, please try again.', labels)
         # A product name and an earlier English-only Shell diagnostic.
         untranslated = {'UEFI Shell', 'product navigation request failed'}
@@ -77,22 +81,20 @@ class SimpleInitLanguageTests(unittest.TestCase):
                            env={**os.environ, 'UBSAN_OPTIONS': 'halt_on_error=1'})
 
     def test_simplified_chinese_stays_the_product_default(self):
-        self.assertIn('PcdUefiVariableDefaultPlatformLang|"zh-CN"\n', prepare_gui_profile.SETUP_DSC_ADDITIONS)
+        self.assertIn('PcdUefiVariableDefaultPlatformLang|"zh-CN"\n', (ROOT / 'uefi/platforms/pianoProductPkg/Setup.dsc.inc').read_text())
 
     def test_patched_main_reads_platform_lang(self):
         names = ('src/main/uefimain.c', 'src/main/SimpleInitMain.inf')
-        source = ROOT / 'upstream/simple-init'
-        with tempfile.TemporaryDirectory(dir=os.environ.get('TMPDIR')) as folder:
-            si = Path(folder)
-            for name in names:
-                (si / name).parent.mkdir(parents=True, exist_ok=True)
-                (si / name).write_bytes(subprocess.check_output(['git', '-C', str(source), 'show', 'HEAD:' + name]))
-            subprocess.run(['git', 'apply', *('--include=' + name for name in names),
-                            str(ROOT / 'patches/firmware/simple-init.patch')], cwd=si, check=True)
-            prepare_simpleinit.prepare_language(ROOT, si)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            si = root / prepare_simpleinit.SI
+            stage_patched_sources(root, [prepare_simpleinit.SI + name for name in prepare_simpleinit.PATCHED_SOURCES])
+            for source, destination in prepare_simpleinit.LOCAL_SOURCES.items():
+                (root / source).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / source, root / source)
+                (si / destination).parent.mkdir(parents=True, exist_ok=True)
+            prepare_simpleinit.stage_sources(root, si)
             first = {name: (si / name).read_text() for name in names}
-            prepare_simpleinit.prepare_language(ROOT, si)
-            self.assertEqual(first, {name: (si / name).read_text() for name in names})
             main, inf = first[names[0]], first[names[1]]
             self.assertEqual(main.count('extern const char*piano_platform_language(void);'), 1)
             begin = main.index('_("Initializing I18N locale...")')
@@ -102,11 +104,7 @@ class SimpleInitLanguageTests(unittest.TestCase):
             self.assertTrue((si / 'src/main/piano_language.c').is_file())
 
     def test_boot_manager_dialogs_translate_the_label(self):
-        source = subprocess.check_output(['git', '-C', str(ROOT / 'upstream/simple-init'), 'show',
-                                          'HEAD:src/gui/interface/bootmgr/bootmgr.c'], text=True)
-        for relative, old, new in prepare_product_ui.HOOKS:
-            if relative.endswith('/bootmgr.c'):
-                source = prepare_product_ui.transform(source, old, new, relative)
+        source = simpleinit_source('src/gui/interface/bootmgr/bootmgr.c')
         self.assertEqual(source.count('?_(sel->cfg.desc):'), 2)
         self.assertNotIn('?sel->cfg.desc:', source)
 

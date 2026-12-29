@@ -89,6 +89,7 @@ class ArchNiriTests(unittest.TestCase):
         blob.write_bytes(b'compiled payload')
         module = f'usr/lib/modules/{release}/updates/v4l2loopback.ko'
         camera = {
+            'usr/libexec/xiaomi-keyboard-auth',
             'usr/lib/piano/piano-camerad',
             'usr/bin/piano-camera-ctl',
             'usr/share/licenses/piano-camera/LICENSE-MIT',

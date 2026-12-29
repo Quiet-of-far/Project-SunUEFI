@@ -8,8 +8,8 @@
   "kernel_version": "7.3.11",
   "base_commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
   "base_tree": "b09639ffdbb53904a8c7fa51f19afbbc1db3f165",
-  "target_tree": "f5233809733e202bd8da0354ca55872c18afa08f",
-  "original_target_commit": "cc56f167006d58de61611e46054f331a2b0bdffa",
+  "target_tree": "996ea27a25de33129dc58278a51e16a154d8d141",
+  "original_target_commit": "869a41311c4da8910f98670023ef96be5140af63",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -4211,7 +4211,7 @@
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/slwyts/Project-SunUEFI/commit/cc2d1c459735db0e1962239b5959fc02527ac4fa",
-        "drop_when": "The accepted Piano charger applies the factory 30 mV ordinary PMIC compensation only at measured 48\u201354 C, while leaving JEITA stop and recovery thresholds and authenticated FFC compensation unchanged."
+        "drop_when": "The accepted Piano charger applies the factory 30 mV ordinary PMIC compensation only at measured 48–54 C, while leaving JEITA stop and recovery thresholds and authenticated FFC compensation unchanged."
       }
     },
     {
@@ -7270,12 +7270,51 @@
       }
     },
     {
-      "file": "0774-LOCAL-power-piano-charge-limit.patch",
-      "sha256": "3db81631e04e06668373992347479a0f2ac33fd79f119904b6f4c14abc6afcfa",
-      "original_commit": "cc56f167006d58de61611e46054f331a2b0bdffa",
+      "file": "0774-LOCAL-hid-nanosic-fix-miauth-handshake-and-async-token.patch",
+      "sha256": "61d5593902f606195e0b4c624bc5ab93d7a6beba5b1c0038126660c873d44536",
+      "original_commit": "cd96f9b2eb5a683ac38c916b01d1b937b3d585e1",
       "original_parent": "bfa28afae4894fd1a3592e0c62013710bea19a16",
+      "committer_date": "2026-12-26T20:05:00+08:00",
+      "tree": "e7730c9062fc4c2e969ec30abb8ebdb2aa510c60",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Drop once Nanosic WN8030 driver with async MiAuth and dynamic key_meta is upstreamed."
+      }
+    },
+    {
+      "file": "0775-LOCAL-dmaengine-qcom-gpi-recover-from-ch-stop-timeout-and-harden-touch-suspend.patch",
+      "sha256": "510f99317ae643f14cdeacb1b6b4be88e6ca5384324432d98011714ae0f6f43d",
+      "original_commit": "b45366142225ebebbacbdbd0eb35cb9ebb69ede8",
+      "original_parent": "cd96f9b2eb5a683ac38c916b01d1b937b3d585e1",
+      "committer_date": "2026-12-26T23:25:00+08:00",
+      "tree": "d8dd192286d346c4527bd2340912d30249c602cc",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI/issues/63",
+        "drop_when": "Upstream qcom-gpi recovers CH_STATE_STOP_IN_PROC timeouts via CH_RESET, spi-geni-qcom bounds recovery retries, and nt36532e drains threaded IRQs in nvt_pm_suspend()."
+      }
+    },
+    {
+      "file": "0776-LOCAL-input-nt36532e-make-stylus-support-optional.patch",
+      "sha256": "4387016932e14413ec29d1830042c38ffe4936bf77883cac25d09f546e55a46a",
+      "original_commit": "96903e3f00e0352e101f3a0ad82488ded3c987ae",
+      "original_parent": "b45366142225ebebbacbdbd0eb35cb9ebb69ede8",
+      "committer_date": "2026-12-27T00:00:13+08:00",
+      "tree": "4b4b8fb9326370fe2448078011abc27238827e56",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "The NT36532E driver lets finger-only builds omit pen decoding, dock events and stylus controls."
+      }
+    },
+    {
+      "file": "0777-LOCAL-power-piano-charge-limit.patch",
+      "sha256": "3db81631e04e06668373992347479a0f2ac33fd79f119904b6f4c14abc6afcfa",
+      "original_commit": "869a41311c4da8910f98670023ef96be5140af63",
+      "original_parent": "96903e3f00e0352e101f3a0ad82488ded3c987ae",
       "committer_date": "2026-12-23T20:31:45+08:00",
-      "tree": "f5233809733e202bd8da0354ca55872c18afa08f",
+      "tree": "996ea27a25de33129dc58278a51e16a154d8d141",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/Quiet-of-far/Project-SunUEFI",
