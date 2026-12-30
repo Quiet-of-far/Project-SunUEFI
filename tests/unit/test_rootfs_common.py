@@ -63,6 +63,10 @@ class ReleaseRootTests(unittest.TestCase):
         for name in CONFIG['storage']['masked_units']:
             self.assertEqual(os.readlink(self.rootfs / 'etc/systemd/system' / name), '/dev/null')
         rules = (self.rootfs / 'etc/udev/rules.d/01-piano-protect-android.rules').read_text()
+        self.assertNotIn('KERNELS!=', rules)
+        self.assertIn('KERNELS=="1d84000.*", GOTO="piano_ufs"\nGOTO="release_end"\nLABEL="piano_ufs"', rules)
+        self.assertIn('ENV{ID_FS_LABEL}=="SUNUEFI_ESP", ENV{ID_PART_ENTRY_NAME}=="sunuefi_esp", '
+                      'ENV{ID_FS_TYPE}=="vfat", GOTO="release_end"', rules)
         root_rule = next(line for line in rules.splitlines() if 'PIANOROOT' in line)
         self.assertIn('ID_PART_ENTRY_NAME}=="sunuefi_root"', root_rule); self.assertIn('ID_FS_TYPE}=="ext4"', root_rule)
         self.assertIn('blockdev --setro', rules); self.assertNotIn('userdata', (self.rootfs / 'etc/fstab').read_text())

@@ -8,8 +8,8 @@
   "kernel_version": "7.3.11",
   "base_commit": "5e357b17c0c27529e0b1b9f1cf9abac3050b4d6f",
   "base_tree": "b09639ffdbb53904a8c7fa51f19afbbc1db3f165",
-  "target_tree": "996ea27a25de33129dc58278a51e16a154d8d141",
-  "original_target_commit": "869a41311c4da8910f98670023ef96be5140af63",
+  "target_tree": "2d4df5ec2da4b9737629f1fe73cbc8ba285cb727",
+  "original_target_commit": "9c1ebeac73a234aab1b7fcbf62ef7b7c3dc52b44",
   "source_url": "https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git",
   "patches": [
     {
@@ -7309,12 +7309,25 @@
       }
     },
     {
-      "file": "0777-LOCAL-power-piano-charge-limit.patch",
-      "sha256": "3db81631e04e06668373992347479a0f2ac33fd79f119904b6f4c14abc6afcfa",
-      "original_commit": "869a41311c4da8910f98670023ef96be5140af63",
+      "file": "0777-LOCAL-ASoC-codecs-lpass-va-macro-add-sm8750-compatible.patch",
+      "sha256": "30b1d062cfadcfb71d3e2f34cecf8a7e909b6fd5dfd4f957832d7e46949e1c33",
+      "upstream": {
+        "status": "downstream",
+        "url": "https://github.com/slwyts/Project-SunUEFI",
+        "drop_when": "Upstream sound/soc/codecs/lpass-va-macro.c includes qcom,sm8750-lpass-va-macro in va_macro_dt_match."
+      },
+      "original_commit": "2366e6dadb261b7c4baf2c894a9b05bff7a898ed",
       "original_parent": "96903e3f00e0352e101f3a0ad82488ded3c987ae",
+      "committer_date": "2026-12-31T00:00:00+08:00",
+      "tree": "16fec81d538268017df1007f394174dcf41ebb22"
+    },
+    {
+      "file": "0778-LOCAL-power-piano-charge-limit.patch",
+      "sha256": "3db81631e04e06668373992347479a0f2ac33fd79f119904b6f4c14abc6afcfa",
+      "original_commit": "9c1ebeac73a234aab1b7fcbf62ef7b7c3dc52b44",
+      "original_parent": "2366e6dadb261b7c4baf2c894a9b05bff7a898ed",
       "committer_date": "2026-12-23T20:31:45+08:00",
-      "tree": "996ea27a25de33129dc58278a51e16a154d8d141",
+      "tree": "2d4df5ec2da4b9737629f1fe73cbc8ba285cb727",
       "upstream": {
         "status": "downstream",
         "url": "https://github.com/Quiet-of-far/Project-SunUEFI",

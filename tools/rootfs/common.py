@@ -18,6 +18,7 @@ from make_kernel_initramfs import make_newc, validate_static_arm64_elf
 
 ROOT = Path(__file__).resolve().parents[2]
 POLICY = ROOT / 'config/release.json'
+RELEASE_RULES = ROOT / 'linux/rootfs/udev/release.rules'
 
 def digest(path): return modules.sha(path)
 
@@ -85,17 +86,7 @@ def apply_policy(rootfs, output, config):
         growfs_mask.unlink()
     put(rootfs, 'etc/piano/root-policy.json', json.dumps({'version': 1, 'mode': 'label', 'root_label': 'PIANOROOT',
         'root_partlabel': 'sunuefi_root', 'esp_label': 'SUNUEFI_ESP'}, indent=2) + '\n')
-    put(rootfs, 'etc/udev/rules.d/01-piano-protect-android.rules', '''SUBSYSTEM!="block", GOTO="release_end"
-KERNELS!="1d84000.*", GOTO="release_end"
-ENV{UDISKS_IGNORE}="1"
-ENV{DEVTYPE}!="partition", GOTO="release_end"
-IMPORT{builtin}="blkid"
-ENV{ID_FS_LABEL}=="PIANOROOT", ENV{ID_PART_ENTRY_NAME}=="sunuefi_root", ENV{ID_FS_TYPE}=="ext4", GOTO="release_end"
-ENV{ID_FS_LABEL}=="SUNUEFI_ESP", ENV{ID_PART_ENTRY_NAME}=="sunuefi_esp", ENV{ID_FS_TYPE}=="vfat", GOTO="release_end"
-ATTR{ro}=="1", GOTO="release_end"
-RUN+="/usr/sbin/blockdev --setro /dev/%k"
-LABEL="release_end"
-''')
+    put(rootfs, 'etc/udev/rules.d/01-piano-protect-android.rules', RELEASE_RULES.read_text())
     for unit in storage['masked_units']:
         path = target(rootfs, Path('etc/systemd/system') / unit)
         if path.exists() or path.is_symlink(): path.unlink()

@@ -10,7 +10,6 @@
 
 #include <errno.h>
 #include <fcntl.h>
-#include <linux/tee.h>
 #include <pthread.h>
 #include <signal.h>
 #include <stdatomic.h>
@@ -23,34 +22,7 @@
 #include <unistd.h>
 
 #include "qcomtee.h"
-
-/* Fallback definitions if building against older kernel headers. */
-#ifndef TEE_IMPL_ID_QTEE
-#define TEE_IMPL_ID_QTEE 4
-#endif
-#ifndef TEE_GEN_CAP_OBJREF
-#define TEE_GEN_CAP_OBJREF (1 << 5)
-#endif
-#ifndef TEE_OBJREF_NULL
-#define TEE_OBJREF_NULL 0
-#endif
-#ifndef TEE_IOCTL_PARAM_ATTR_TYPE_UBUF_INPUT
-#define TEE_IOCTL_PARAM_ATTR_TYPE_UBUF_INPUT 8
-#define TEE_IOCTL_PARAM_ATTR_TYPE_UBUF_OUTPUT 9
-#define TEE_IOCTL_PARAM_ATTR_TYPE_OBJREF_INPUT 10
-#define TEE_IOCTL_PARAM_ATTR_TYPE_OBJREF_OUTPUT 11
-#endif
-#ifndef TEE_IOC_OBJECT_INVOKE
-struct tee_ioctl_object_invoke_arg {
-	__u32 op;
-	__u32 num_params;
-	__u64 id;
-	__u32 ret;
-	__u32 reserved;
-	struct tee_ioctl_param params[];
-};
-#define TEE_IOC_OBJECT_INVOKE _IOR(TEE_IOC_MAGIC, TEE_IOC_BASE + 10, struct tee_ioctl_buf_data)
-#endif
+#include "qcomtee_uapi.h"
 
 enum {
 	REF_TEE = 1,

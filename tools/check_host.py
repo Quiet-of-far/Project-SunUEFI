@@ -33,6 +33,7 @@ PORTABLE = (
     'tests/unit/test_release_kernel.py',
     'tests/unit/test_piano_charge_limit.py',
     'tests/unit/test_rootfs_common.py',
+    'tests/unit/test_stage_sunuefi_disk_root.py',
     'tests/unit/test_install_piano.py',
     'tests/unit/test_assemble_rootfs.py',
     'tests/unit/test_arch_niri_rootfs.py',

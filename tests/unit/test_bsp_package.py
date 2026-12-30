@@ -77,6 +77,14 @@ class BspPackageTests(unittest.TestCase):
             self.assertEqual(link.resolve(), original.resolve())
             self.assertEqual(link.read_bytes(), original.read_bytes())
 
+    def test_camera_overlay_disables_only_camss_capture_nodes(self):
+        _, rows = bsp.payload(['camera'])
+        name = 'etc/wireplumber/wireplumber.conf.d/50-piano-camera.conf'
+        rules = next(data for row, data in rows if row['path'] == name)
+        self.assertIn(b'device.product.name = "Qualcomm Camera Subsystem"', rules)
+        self.assertIn(b'node.disabled = true', rules)
+        self.assertNotIn(b'device.disabled = true', rules)
+
     def test_pen_service_executes_a_file_in_the_same_package_without_a_device(self):
         out = self.base / 'stage'
         bsp.build(self.args('stage', '--output', str(out)))
@@ -181,9 +189,12 @@ class BspPackageTests(unittest.TestCase):
                 self.assertEqual((member.uid, member.gid, member.mtime), (0, 0, 0))
             self.assertEqual(archive.getmember('./' + DMA_HEAP_RULE).mode, 0o644)
             self.assertEqual(archive.getmember('./' + FPRINTD_DROP_IN).mode, 0o644)
-            member = archive.getmember('./usr/share/alsa/ucm2/conf.d/sm8750/Xiaomi Pad 8 Pro.conf')
-            self.assertTrue(member.issym())
-            self.assertEqual(member.linkname, '../../Qualcomm/sm8750/Xiaomi-Pad-8-Pro/Xiaomi-Pad-8-Pro.conf')
+            for card in ('Xiaomi Pad 8 Pro', 'Xiaomi-Pad8Pro-piano-piano'):
+                member = archive.getmember(f'./usr/share/alsa/ucm2/conf.d/sm8750/{card}.conf')
+                self.assertTrue(member.issym())
+                self.assertEqual(member.linkname, '../../Qualcomm/sm8750/Xiaomi-Pad-8-Pro/Xiaomi-Pad-8-Pro.conf')
+            autoload = archive.extractfile('./etc/modules-load.d/piano-audio.conf').read().splitlines()
+            self.assertIn(b'snd-soc-lpass-va-macro', autoload)
             hifi = archive.extractfile('./usr/share/alsa/ucm2/Qualcomm/sm8750/Xiaomi-Pad-8-Pro/HiFi.conf').read()
             for channel in (0, 1):
                 self.assertIn(f"VA_DEC{channel} Volume' 90".encode(), hifi)

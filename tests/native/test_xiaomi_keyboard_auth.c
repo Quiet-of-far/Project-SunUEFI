@@ -7,6 +7,7 @@
 #endif
 #include <assert.h>
 #include <errno.h>
+#include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -17,6 +18,19 @@
 #include "../../linux/userspace/keyboard-auth/mdt_elf.h"
 #include "../../linux/userspace/keyboard-auth/miauth.h"
 #include "../../linux/userspace/keyboard-auth/qcomtee.h"
+#include "../../linux/userspace/keyboard-auth/qcomtee_uapi.h"
+
+/* Check the definitions actually used by the client, including older build headers. */
+_Static_assert(TEE_IMPL_ID_QTEE == 4, "TEE_IMPL_ID_QTEE must be 4");
+_Static_assert(TEE_GEN_CAP_OBJREF == 0x10U, "TEE_GEN_CAP_OBJREF must be (1 << 4)");
+_Static_assert(TEE_OBJREF_NULL == (uint64_t)-1, "TEE_OBJREF_NULL must be (u64)-1");
+_Static_assert(TEE_IOCTL_PARAM_ATTR_TYPE_OBJREF_INPUT == 11, "OBJREF_INPUT must be 11");
+_Static_assert(TEE_IOCTL_PARAM_ATTR_TYPE_OBJREF_OUTPUT == 12, "OBJREF_OUTPUT must be 12");
+_Static_assert(offsetof(struct tee_ioctl_object_invoke_arg, id) == 0, "invoke_arg.id offset");
+_Static_assert(offsetof(struct tee_ioctl_object_invoke_arg, op) == 8, "invoke_arg.op offset");
+_Static_assert(offsetof(struct tee_ioctl_object_invoke_arg, ret) == 12, "invoke_arg.ret offset");
+_Static_assert(offsetof(struct tee_ioctl_object_invoke_arg, num_params) == 16, "invoke_arg.num_params offset");
+_Static_assert(sizeof(struct tee_ioctl_object_invoke_arg) == 24, "invoke_arg size");
 
 static void put_le16(uint8_t *p, uint16_t v)
 {

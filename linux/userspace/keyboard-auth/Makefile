@@ -6,7 +6,7 @@ LDFLAGS ?=
 LDLIBS ?= -pthread
 
 SOURCES := xiaomi-keyboard-auth.c qcomtee.c mdt_elf.c miauth.c
-HEADERS := qcomtee.h mdt_elf.h miauth.h
+HEADERS := qcomtee.h qcomtee_uapi.h mdt_elf.h miauth.h
 TARGET := $(OUT)/xiaomi-keyboard-auth
 
 .PHONY: all clean
