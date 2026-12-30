@@ -3,12 +3,16 @@
 #include <Uefi.h>
 #include <Protocol/GraphicsOutput.h>
 
+#ifndef PIANO_PRODUCT_DISPLAY_TEST
+#define PIANO_PRODUCT_DISPLAY_TEST 0
+#endif
+
 typedef BOOLEAN (EFIAPI *PIANO_PRODUCT_BOOT_LOG_ALIVE)(VOID);
 
 // A display-only sink for actual initialization results. The caller owns the
 // ExitBootServices fence and elapsed-time measurement. No console state changes.
 EFI_STATUS PianoProductBootLogInitialize(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,
-                                        PIANO_PRODUCT_BOOT_LOG_ALIVE Alive);
+                                        PIANO_PRODUCT_BOOT_LOG_ALIVE Alive, BOOLEAN Diagnostics);
 // Rows cover the visible startup stages. Earlier SMEM capture stays in the
 // firmware log. Failures show their EFI_STATUS; painting does not gate startup.
 EFI_STATUS PianoProductBootLogStage(CONST CHAR8 *Name,EFI_STATUS Status,

@@ -62,7 +62,7 @@ class SimpleInitLanguageTests(unittest.TestCase):
             self.skipTest('simple-init checkout missing')
         merged = subprocess.run(['msgcat', '--use-first', str(CATALOG), str(upstream)],
                                 check=True, capture_output=True).stdout.decode()
-        self.assertIn('msgid "Boot Linux"\nmsgstr "启动 Linux"\n', merged)
+        self.assertIn('msgid "Boot ArchLinux"\nmsgstr "启动 ArchLinux"\n', merged)
         self.assertNotIn('msgstr "启动Linux"', merged)
         self.assertIn('msgid "Language"\nmsgstr "语言"\n', merged)
         subprocess.run(['msgfmt', '-o', os.devnull, '-'], input=merged.encode(), check=True)

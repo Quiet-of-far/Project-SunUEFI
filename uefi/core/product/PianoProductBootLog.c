@@ -7,9 +7,6 @@
 #include <Protocol/HiiFont.h>
 #include "PianoChineseGlyphs.h"
 
-#ifndef PIANO_PRODUCT_DISPLAY_TEST
-#define PIANO_PRODUCT_DISPLAY_TEST 0
-#endif
 #if PIANO_PRODUCT_DISPLAY_TEST
 #include <Library/BaseLib.h>
 #include "PianoDisplayClockObserve.h"
@@ -40,6 +37,7 @@ STATIC struct {
   EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop;
   PIANO_PRODUCT_BOOT_LOG_ALIVE Alive;
   UINT32 Width,Height,X,Y,Scale,Pitch,PanelWidth;
+  BOOLEAN Diagnostics;
   EFI_STATUS Fault;
   CONST CHAR8 *Stage;
   EFI_STATUS StageStatus;
@@ -152,6 +150,22 @@ STATIC VOID Hex(EFI_STATUS Value,CHAR8 Out[19]){
   Out[18]=0;
 }
 STATIC UINT32 Length(CONST CHAR8 *String){UINT32 Count=0;while(String[Count])++Count;return Count;}
+// Advance the three slanted lights on real startup events without a timer.
+STATIC EFI_STATUS DrawLights(UINT32 Active) {
+  UINT32 Height = MAX(1U, mCanvas.Height * 15 / 1068);
+  UINT32 Width = MAX(1U, mCanvas.Width * 20 / 1600);
+  for (UINT32 I = 0; I < 3; ++I) {
+    UINT8 Gray = I == Active ? 255 : (I + 1) % 3 == Active ? 84 : 170;
+    UINT32 X = mCanvas.Width * (764 + 26 * I) / 1600;
+    for (UINT32 Row = 0; Row < Height; ++Row) {
+      EFI_STATUS S = Rect(Color(Gray, Gray, Gray), X + (Height - Row) / 4,
+                          mCanvas.Height * 867 / 1068 + Row, Width, 1);
+      if (S != EFI_SUCCESS) return S;
+    }
+  }
+  return EFI_SUCCESS;
+}
+
 STATIC EFI_STATUS DrawRow(UINT32 Row,CONST CHAR8 *Label,CONST CHAR8 *Elapsed,CONST CHAR8 *Code){
   UINT32 Scale=mCanvas.Scale,Y=mCanvas.Y+Row*mCanvas.Pitch;
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL White=Color(255,255,255),Ink=Color(48,48,48),Muted=Color(100,100,100),Orange=Color(238,121,0);
@@ -165,7 +179,7 @@ STATIC EFI_STATUS DrawRow(UINT32 Row,CONST CHAR8 *Label,CONST CHAR8 *Elapsed,CON
   UINT32 ElapsedColumns=Length(Elapsed);if(ElapsedColumns<8)ElapsedColumns=8;
   return Text(Code,X+(23+ElapsedColumns+2)*6*Scale,Y,Muted);
 }
-EFI_STATUS PianoProductBootLogInitialize(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,PIANO_PRODUCT_BOOT_LOG_ALIVE Alive){
+EFI_STATUS PianoProductBootLogInitialize(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,PIANO_PRODUCT_BOOT_LOG_ALIVE Alive, BOOLEAN Diagnostics){
   if(!Gop||!Gop->Blt||!Gop->Mode||!Gop->Mode->Info||!Alive)return EFI_INVALID_PARAMETER;
   if(!Alive())return EFI_ABORTED;
   UINT32 Width=Gop->Mode->Info->HorizontalResolution,Height=Gop->Mode->Info->VerticalResolution;
@@ -181,6 +195,8 @@ EFI_STATUS PianoProductBootLogInitialize(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,PIANO
   mCanvas.Scale=Scale;mCanvas.Pitch=10*Scale;mCanvas.PanelWidth=402*Scale;
   mCanvas.X=Width*6/100;mCanvas.Y=Top;mCanvas.Fault=EFI_SUCCESS;
   mCanvas.Stage=NULL;mCanvas.StageStatus=EFI_NOT_STARTED;mCanvas.StageElapsedMs=0;
+  mCanvas.Diagnostics = Diagnostics;
+  if (!Diagnostics) return DrawLights(1);
   for(UINT32 Row=0;Row<ARRAY_SIZE(mNames);++Row){
     EFI_STATUS Status=DrawRow(Row,"--","-- MS","--");if(Status!=EFI_SUCCESS)return Status;
   }
@@ -213,7 +229,7 @@ EFI_STATUS PianoProductBootLogStage(CONST CHAR8 *Name,EFI_STATUS Status,UINT64 E
   for(UINTN I=0;I<ARRAY_SIZE(UfsFailures);++I)
     if(Equal(Name,UfsFailures[I].Name)){Stage=UfsFailures[I].Name;break;}
   CHAR8 Elapsed[24],Code[19];Decimal(ElapsedMs,Elapsed);Hex(Status,Code);
-  EFI_STATUS Paint=DrawRow(Row,Label,Elapsed,
+  EFI_STATUS Paint = !mCanvas.Diagnostics ? DrawLights(Row % 3) : DrawRow(Row,Label,Elapsed,
     Status==EFI_SUCCESS||Status==EFI_NOT_STARTED?"--":Code);
   if(Paint==EFI_SUCCESS){mCanvas.Stage=Stage;mCanvas.StageStatus=Status;mCanvas.StageElapsedMs=ElapsedMs;}
   return Paint;
@@ -347,10 +363,10 @@ STATIC EFI_STATUS MessageText(CONST CHAR16 *English,BOOLEAN Chinese,UINT32 X,UIN
   return DrawMessage(English,&X,Y,Scale,Ink);
 }
 STATIC EFI_STATUS MessageBlock(CONST CHAR16 *Title,CONST CHAR16 *Detail,BOOLEAN Failed,BOOLEAN Chinese,UINT32 X,UINT32 Y,UINT32 Scale){
-  EFI_STATUS S=MessageText(Title,Chinese,X,Y,Scale+1,Color(40,44,50));if(S!=EFI_SUCCESS)return S;
-  if(!Detail && !Failed)return MessageText(L"Please wait",Chinese,X,Y+34*Scale,Scale,Color(80,84,90));
-  S=MessageText(Detail,Chinese,X,Y+34*Scale,Scale,Color(80,84,90));if(S!=EFI_SUCCESS)return S;
-  if(!Failed)return MessageText(L"Please wait",Chinese,X,Y+64*Scale,Scale,Color(110,114,120));
+  EFI_STATUS S=MessageText(Title,Chinese,X,Y,Scale+1,Failed ? Color(40,44,50) : Color(255,255,255));if(S!=EFI_SUCCESS)return S;
+  if(!Detail && !Failed)return MessageText(L"Please wait",Chinese,X,Y+34*Scale,Scale,Failed ? Color(80,84,90) : Color(195,195,195));
+  S=MessageText(Detail,Chinese,X,Y+34*Scale,Scale,Failed ? Color(80,84,90) : Color(195,195,195));if(S!=EFI_SUCCESS)return S;
+  if(!Failed)return MessageText(L"Please wait",Chinese,X,Y+64*Scale,Scale,Color(165,165,165));
   S=MessageText(L"Hold the power button to restart",Chinese,X,Y+72*Scale,Scale,Color(50,54,60));if(S!=EFI_SUCCESS)return S;
   return MessageText(L"Press volume up on the selection screen for Android",Chinese,X,Y+100*Scale,Scale,Color(50,54,60));
 }
@@ -358,8 +374,8 @@ EFI_STATUS PianoProductBootLogMessage(CONST CHAR16 *Title,CONST CHAR16 *Detail,E
   if(!mCanvas.Gop||!mCanvas.Alive||!Title)return EFI_NOT_STARTED;
   UINT32 Scale=MIN(mCanvas.Width,mCanvas.Height)/440;if(!Scale)Scale=1;
   UINT32 X=mCanvas.Width*7/100,Y=mCanvas.Height*26/100;
-  EFI_STATUS S=Rect(Color(255,255,255),0,0,mCanvas.Width,mCanvas.Height);if(S!=EFI_SUCCESS)return S;
-  S=Rect(Color(238,121,0),X,Y-10*Scale,20*Scale,2*Scale);if(S!=EFI_SUCCESS)return S;
+  EFI_STATUS S=Rect(Failed ? Color(255,255,255) : Color(0,0,0),0,0,mCanvas.Width,mCanvas.Height);if(S!=EFI_SUCCESS)return S;
+  S=Rect(Failed ? Color(238,121,0) : Color(232,232,232),X,Y-10*Scale,20*Scale,2*Scale);if(S!=EFI_SUCCESS)return S;
   if(mLanguage==BootLogBothLanguages){
     S=MessageBlock(Title,Detail,Failed,TRUE,X,Y,Scale);if(S!=EFI_SUCCESS)return S;
     Y+=140*Scale;

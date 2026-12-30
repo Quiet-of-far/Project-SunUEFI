@@ -5,8 +5,8 @@
 
 typedef BOOLEAN (EFIAPI *PIANO_SPLASH_ALIVE)(VOID);
 typedef struct {
-  UINT32 Width,Height,LogoX,LogoY,LogoSize,WordmarkX,WordmarkY,HintX,HintY,KeysY;
-  UINT32 WordmarkScale,HintScale,KeysScale,DrawCalls;
+  UINT32 Width,Height,LogoX,LogoY,LogoSize,HintY,KeysY;
+  UINT32 DrawCalls;
   EFI_STATUS Status;
 } PIANO_SPLASH_REPORT;
 

@@ -32,21 +32,23 @@ int main(int Argc,char **Argv){
  Mode.Info=&Info;Mode.SizeOfInfo=sizeof(Info);Gop.Mode=&Mode;Gop.Blt=Blt;
  Reset(3200,2136);Info.HorizontalResolution=Width;Info.VerticalResolution=Height;
  assert(PianoProductDrawSplash(&Gop,Alive,&R)==EFI_SUCCESS);
- assert(R.LogoSize>=420&&R.LogoSize<440&&R.HintScale>=5&&R.WordmarkScale>=40);
- assert(R.WordmarkX>R.LogoX+R.LogoSize&&R.HintX==Width*6/100&&R.HintY>Height*88/100);
- assert(R.HintY>R.WordmarkY&&R.KeysY>R.HintY&&R.DrawCalls==Calls&&Calls<15000);
- EFI_GRAPHICS_OUTPUT_BLT_PIXEL Center=Pixels[(R.LogoY+R.LogoSize/2)*Width+R.LogoX+R.LogoSize/2];
- assert(Center.Red>=200&&Center.Green>=70&&Center.Green<=120&&Center.Blue==0);
- EFI_GRAPHICS_OUTPUT_BLT_PIXEL Corner=Pixels[0];assert(Corner.Red==255&&Corner.Green==255&&Corner.Blue==255);
- UINTN HintPixels=0,KeysPixels=0;
- for(UINT32 Y=R.HintY;Y<R.HintY+7*R.HintScale;++Y)for(UINT32 X=0;X<Width;++X)
-   if(Pixels[Y*Width+X].Green==73)++HintPixels;
- for(UINT32 Y=R.KeysY;Y<R.KeysY+7*R.KeysScale;++Y)for(UINT32 X=0;X<Width;++X)
-   if(Pixels[Y*Width+X].Red==112)++KeysPixels;
+ assert(R.LogoSize==728 && R.LogoX==1236 && R.LogoY==640);
+ assert(R.DrawCalls==Calls && Calls<20000);
+ assert(Pixels[0].Red==0 && Pixels[0].Blue==0 && Pixels[0].Green==0);
+ UINT32 Mark=0, Credit=0, Keys=0;
+ for(UINT32 Y=0;Y<Height;++Y)for(UINT32 X=0;X<Width;++X){
+   EFI_GRAPHICS_OUTPUT_BLT_PIXEL Pixel=Pixels[Y*Width+X];
+   assert(Pixel.Red==Pixel.Green && Pixel.Green==Pixel.Blue);
+   if(!Pixel.Red)continue;
+   if(X>=R.LogoX && X<R.LogoX+R.LogoSize && Y>=R.LogoY && Y<R.HintY)++Mark;
+   if(Y>=R.HintY && Y<R.KeysY)++Credit;
+   if(Y>=R.KeysY)++Keys;
+ }
+ assert(Mark>30000 && Credit>3000);
 #ifdef PIANO_EARLY_SPLASH
- assert(HintPixels>3000&&KeysPixels>3000); // Shorter, accurate early-entry hints.
+ assert(!Keys);
 #else
- assert(HintPixels>3000&&KeysPixels>8000);
+ assert(Keys>8000);
 #endif
  if(Argc==2)Preview(Argv[1]);
  for(UINT32 Case=0;Case<4;++Case){
@@ -61,5 +63,5 @@ int main(int Argc,char **Argv){
  Info.HorizontalResolution=400;Calls=0;assert(PianoProductDrawSplash(&Gop,Alive,&R)==EFI_UNSUPPORTED);assert(!Calls);
  Live=FALSE;Info.HorizontalResolution=480;assert(PianoProductDrawSplash(&Gop,Alive,&R)==EFI_ABORTED);assert(!Calls);
  assert(PianoProductDrawSplash(NULL,Alive,&R)==EFI_INVALID_PARAMETER);
- free(Pixels);puts("Actual GOP vector pixels, hints, scaled modes and failure/EBS fences passed");return 0;
+ free(Pixels);puts("Actual GOP Saturn pixels, hints, scaled modes and failure/EBS fences passed");return 0;
 }

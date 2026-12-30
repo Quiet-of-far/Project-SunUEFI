@@ -87,7 +87,7 @@ def extract_ui_sources(root, out):
 class ProductUiTests(unittest.TestCase):
     def fixture(self,directory):
         root=Path(directory)
-        for folder in (console.SOURCE,Path('uefi/core/product'),Path('uefi/components/simple-init'),
+        for folder in (console.SOURCE,Path('uefi/components/product-support/Library/ProductBootManagerLib'),Path('uefi/core/product'),Path('uefi/components/simple-init'),
                        Path('uefi/components/android-boot/Include')):
             shutil.copytree(ROOT/folder,root/folder)
         shutil.copytree(ROOT / 'patches/firmware', root / 'patches/firmware')

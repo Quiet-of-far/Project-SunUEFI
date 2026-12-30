@@ -82,7 +82,7 @@ class LegacyUnixnuRemovalAndAndroidBootTests(unittest.TestCase):
     def test_simpleinit_and_core_wire_android_boot_entry(self):
         cfg = (ROOT / 'config/simpleinit.static.uefi.cfg').read_text()
         self.assertIn('boot.configs.android', cfg)
-        self.assertIn('desc = "Boot Android"', cfg)
+        self.assertIn('desc = "Boot HyperOS"', cfg)
         core = (ROOT / 'uefi/core/product/PianoProductCore.c').read_text()
         self.assertIn('mAndroidBootGuid={0x2f6c1a4e,0x8b3d,0x4c57,{0xa1,0xe9,0x6d,0x0b,0x7f,0x3c,0x5a,0x21}}', core)
         self.assertIn('PianoFvApplicationRun(Image,&mAndroidBootGuid', core)

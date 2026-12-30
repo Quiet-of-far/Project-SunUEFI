@@ -85,19 +85,16 @@ normal_marker:
   subs x11,x11,#1
   b.ne 2b
   .if DRAW
-  // Android keeps the selected button. Check its interior and both edges.
-  ldr x9, =0xfc800000 + (1174 * 3200 + 700) * 4
-  ldr w10, =0x004273e2
+  // The selected HyperOS tile is bright with clipped corners.
+  ldr x9, =0xfc800000 + (870 * 3200 + 795) * 4
   ldr w8, [x9]
+  cbnz w8, fail
+  ldr w8, [x9, #256]
+  ldr w10, =0x00f0f0f0
   cmp w8,w10
-  b.ne fail
-  ldr w8, [x9, #(1800 - 1) * 4]
-  cmp w8,w10
-  b.ne fail
-  ldr w8, [x9, #16]
-  ldr w10, =0x00eef4ff
-  cmp w8,w10
-  b.ne fail
+  b.lo fail
+  ldr w8, [x9, #(1610 - 1) * 4]
+  cbnz w8, fail
   .endif
   adr x1,normal_message
   b passed
@@ -138,9 +135,9 @@ rec_marker:
   b.ne fail
   .if DRAW
   // No button, label or countdown pixels may remain at UEFI handoff.
-  ldr x9, =0xfc800000 + 1050 * 3200 * 4
-  ldr x11, =(1813 - 1050) * 3200
-  ldr w10, =0x00ffffff
+  ldr x9, =0xfc800000 + 1370 * 3200 * 4
+  ldr x11, =(1580 - 1370) * 3200
+  mov w10, wzr
 3: ldr w8, [x9], #4
   cmp w8, w10
   b.ne fail

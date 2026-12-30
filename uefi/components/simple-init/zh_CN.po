@@ -10,14 +10,14 @@ msgstr ""
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 
-msgid "Boot Linux"
-msgstr "启动 Linux"
+msgid "Boot ArchLinux"
+msgstr "启动 ArchLinux"
 
 msgid "Boot from file"
 msgstr "从文件启动"
 
-msgid "Boot Android"
-msgstr "启动Android"
+msgid "Boot HyperOS"
+msgstr "启动 HyperOS"
 
 msgid "Firmware settings"
 msgstr "固件设置"
@@ -66,3 +66,12 @@ msgstr "未能关机，请稍后重试。"
 
 msgid "Please select an EFI boot file (.efi)."
 msgstr "请选择 EFI 启动文件（.efi）。"
+
+msgid "Volume +/-   Move      Power   Confirm"
+msgstr "音量 ±   移动      电源键   确认"
+
+msgid "Auto boot in %d seconds"
+msgstr "%d 秒后启动"
+
+msgid "Boot Linux"
+msgstr "启动 Linux"

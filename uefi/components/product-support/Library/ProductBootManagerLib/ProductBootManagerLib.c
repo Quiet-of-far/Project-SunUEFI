@@ -41,7 +41,7 @@ EFI_DEVICE_PATH_PROTOCOL **EFIAPI DeviceBootManagerAfterConsole(VOID){
   if(S==EFI_SUCCESS){S=gBS->LocateProtocol(&gEfiGraphicsOutputProtocolGuid,NULL,(VOID **)&Gop);RequireAlive();}
   if(S==EFI_SUCCESS)S=PianoProductDrawSplash(Gop,SplashAlive,&Report);
   RequireAlive();
-  DEBUG((DEBUG_WARN,"SUNUEFI_PRODUCT_SPLASH status=%r backend=gop-blt vector=1 width=%u height=%u logo=%u calls=%u hint_drawn=%u diagnostic_timer=0\n",
+  DEBUG((DEBUG_WARN,"SUNUEFI_PRODUCT_SPLASH status=%r backend=gop-blt theme=saturn width=%u height=%u logo=%u calls=%u hint_drawn=%u diagnostic_timer=0\n",
     S,Report.Width,Report.Height,Report.LogoSize,Report.DrawCalls,(UINT32)(S==EFI_SUCCESS)));
   // Initialize storage, restore variables and install the safe-exit provider
   // before BDS can consume BootNext or launch any installed OS.

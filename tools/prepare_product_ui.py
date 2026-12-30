@@ -53,6 +53,8 @@ def prepare(root=ROOT, apply=False, check_pins=True):
     for relative in console['translated_files']:
         hashes[relative] = hashlib.sha256((root / relative).read_bytes()).hexdigest()
     staged = (
+        ("uefi/components/product-support/Library/ProductBootManagerLib/ProductSplashAssets.h",
+         SI + "src/gui/interface/core/ProductSplashAssets.h"),
         ('uefi/components/simple-init/piano_bootmenu.c', SI + 'src/gui/interface/core/piano_bootmenu.c'),
         ('uefi/components/simple-init/piano_bootmenu.h', SI + 'src/gui/interface/core/piano_bootmenu.h'),
         ('uefi/components/simple-init/piano_boot_probe.c', SI + 'src/boot/piano_boot_probe.c'),

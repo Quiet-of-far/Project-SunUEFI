@@ -117,7 +117,7 @@ STATIC VOID BootLogStart(VOID) {
   if(Status!=EFI_SUCCESS || mBootLogExitEvent==NULL){BootLogReturned();return;}
   Status=gBS->LocateProtocol(&gEfiGraphicsOutputProtocolGuid,NULL,(VOID **)&Gop);
   if(!BootLogAlive())CpuDeadLoop();
-  if(Status==EFI_SUCCESS)Status=PianoProductBootLogInitialize(Gop,BootLogAlive);
+  if(Status==EFI_SUCCESS)Status=PianoProductBootLogInitialize(Gop,BootLogAlive,PIANO_PRODUCT_DISPLAY_TEST != 0);
   if(!BootLogAlive())CpuDeadLoop();
   mBootLogEnabled=Status==EFI_SUCCESS;
   BootLogStage("DISPLAY",Status);BootLogStage("PAYLOAD",EFI_NOT_STARTED);
@@ -890,7 +890,7 @@ EFI_STATUS EFIAPI PianoProductCoreEntry(EFI_HANDLE Image,EFI_SYSTEM_TABLE *Syste
   }
   DEBUG((DEBUG_WARN,"PIANO_PRODUCT_LATE_EXIT provider_bound=1 phase=unarmed standard_efi=1\n"));
   CONST UINTN StartupKeysMs=1000;
-  (VOID)PianoProductBootLogMessage(L"Preparing to start",L"Esc: boot options  F12: firmware settings",EFI_SUCCESS,FALSE);
+  if (PIANO_PRODUCT_DISPLAY_TEST) (VOID)PianoProductBootLogMessage(L"Preparing to start",L"Esc: boot options  F12: firmware settings",EFI_SUCCESS,FALSE);
   UINT64 WindowStart=NowUs(NULL);
   Status=PianoBootPolicyStartupWindow(StartupKeysMs);
   if(Status!=EFI_SUCCESS)FailStop(Status);

@@ -85,7 +85,8 @@ STATIC EFI_STATUS EFIAPI Locate(EFI_GUID *Guid,VOID *Registration,VOID **Interfa
   assert(Guid&&!Registration);++Locates;*Interface=&Gop;if(Inject==1)Notify((EFI_EVENT)(UINTN)1,NULL);return EFI_SUCCESS;
 }
 STATIC EFI_STATUS EFIAPI Close(EFI_EVENT Event){assert(Event==(EFI_EVENT)(UINTN)1);++Closes;if(Inject==3)Notify(Event,NULL);return EFI_SUCCESS;}
-EFI_STATUS PianoProductBootLogInitialize(EFI_GRAPHICS_OUTPUT_PROTOCOL *Display,PIANO_PRODUCT_BOOT_LOG_ALIVE Alive){
+EFI_STATUS PianoProductBootLogInitialize(EFI_GRAPHICS_OUTPUT_PROTOCOL *Display,PIANO_PRODUCT_BOOT_LOG_ALIVE Alive, BOOLEAN Diagnostics){
+  (VOID)Diagnostics;
   assert(Display==&Gop&&Alive());if(Inject==2)Notify((EFI_EVENT)(UINTN)1,NULL);return PaintStatus;
 }
 EFI_STATUS PianoProductBootLogStage(CONST CHAR8 *Name,EFI_STATUS Status,UINT64 ElapsedMs){

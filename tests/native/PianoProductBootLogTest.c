@@ -105,7 +105,7 @@ STATIC VOID Preview(CONST CHAR8 *Path){
 // Before the variables are restored a failure shows the Chinese page and, below
 // it, the English one. Afterwards only the language in PlatformLang is drawn.
 STATIC VOID Languages(EFI_GRAPHICS_OUTPUT_PROTOCOL *Gop,CONST CHAR8 *Path){
-  assert(PianoProductBootLogInitialize(Gop,Alive)==EFI_SUCCESS);
+  assert(PianoProductBootLogInitialize(Gop,Alive,TRUE)==EFI_SUCCESS);
   UINT32 Scale=MIN(Width,Height)/440,X=Width*7/100,Y=Height*26/100;
   UINTN Page=(UINTN)Width*Height*sizeof(*Pixels),Block=(UINTN)Width*130*Scale*sizeof(*Pixels);
   EFI_GRAPHICS_OUTPUT_BLT_PIXEL *Both=FailurePage();
@@ -137,12 +137,17 @@ int main(int Argc,char **Argv){
   assert(PianoProductBootLogStage("DISPLAY",EFI_SUCCESS,0)==EFI_NOT_STARTED);
   Reset(3200,2136);Info.HorizontalResolution=Width;Info.VerticalResolution=Height;
   PIANO_SPLASH_REPORT Splash;assert(PianoProductDrawSplash(&Gop,Alive,&Splash)==EFI_SUCCESS);
-  assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS&&PanelClears==6);
-  assert(PanelX==Width*6/100&&PanelX==Splash.HintX&&Pitch==50&&PanelY==1281&&PanelY+6*Pitch<Splash.HintY);
-  assert(PanelY>Splash.WordmarkY+7*Splash.WordmarkScale+Height/65+7*(Height/350));
+  assert(PianoProductBootLogInitialize(&Gop,Alive,FALSE)==EFI_SUCCESS && PanelClears==0);
+  assert(PianoProductBootLogStage("DISPLAY",EFI_SUCCESS,0)==EFI_SUCCESS);
+  assert(Pixels[1740*Width+1540].Red==255 && Pixels[1740*Width+1592].Red<255);
+  assert(PianoProductBootLogStage("PAYLOAD",EFI_SUCCESS,1)==EFI_SUCCESS);
+  assert(Pixels[1740*Width+1592].Red==255 && Pixels[1740*Width+1540].Red<255);
+  assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_SUCCESS&&PanelClears==6);
+  assert(PanelX==Width*6/100&&Pitch==50&&PanelY==1281&&PanelY+6*Pitch<Splash.KeysY);
+
   Languages(&Gop,Argc==2?Argv[1]:NULL);
   assert(PianoProductDrawSplash(&Gop,Alive,&Splash)==EFI_SUCCESS);
-  assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS);
+  assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_SUCCESS);
   STATIC CONST CHAR8 *Names[]={"DISPLAY","PAYLOAD","INPUT","UFS","USB","MENU"};
   for(UINT32 Row=0;Row<ARRAY_SIZE(Names);++Row){
     ExpectText(Row,0,Names[Row]);
@@ -180,7 +185,7 @@ int main(int Argc,char **Argv){
     ExpectTextAt(X,Y+158*Scale,Scale,"                  ");
 
     // The previous matching failed stage must not survive renderer initialization.
-    assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS);
+    assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_SUCCESS);
     assert(PianoProductBootLogMessage(L"Could not start the system",L"Storage failed to start",EFI_DEVICE_ERROR,TRUE)==EFI_SUCCESS);
     ExpectTextAt(X,Y+140*Scale,Scale,"0X8000000000000007");
     ExpectTextAt(X,Y+158*Scale,Scale,"                  ");
@@ -204,14 +209,14 @@ int main(int Argc,char **Argv){
   for(UINTN I=0;I<ARRAY_SIZE(Sizes);++I){
     Reset(Sizes[I][0],Sizes[I][1]);Info.HorizontalResolution=Width;Info.VerticalResolution=Height;
     assert(PianoProductDrawSplash(&Gop,Alive,&Splash)==EFI_SUCCESS);
-    assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS&&PanelClears==6);
-    assert(PanelY+6*Pitch<Splash.HintY);
-    assert(PanelX==Width*6/100&&PanelX==Splash.HintX);
+    assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_SUCCESS&&PanelClears==6);
+    assert(PanelY+6*Pitch<Splash.KeysY);
+    assert(PanelX==Width*6/100);
     assert(PianoProductBootLogStage("UFS",EFI_NOT_FOUND,MAX_UINT64)==EFI_SUCCESS);ExpectText(3,9,"UNAVAILABLE");ExpectText(3,23,"18446744073709551615 MS");ExpectCode(3,"18446744073709551615 MS","0X800000000000000E");
   }
   for(UINT32 Case=0;Case<4;++Case){
     Reset(800,600);Info.HorizontalResolution=Width;Info.VerticalResolution=Height;
-    assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_SUCCESS);
+    assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_SUCCESS);
     if(Case==0){FailAt=Calls+10;Inject=EFI_DEVICE_ERROR;}
     if(Case==1){FailAt=Calls+10;Inject=EFI_WARN_UNKNOWN_GLYPH;}
     if(Case==2)LoseAt=Calls+10;
@@ -221,12 +226,12 @@ int main(int Argc,char **Argv){
     Previous=Calls;assert(PianoProductBootLogStage("USB",EFI_SUCCESS,1)==Expected&&Calls==Previous);
   }
   Reset(800,600);Info.HorizontalResolution=Width;Info.VerticalResolution=Height;FailAt=10;Inject=EFI_NOT_READY;
-  assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_NOT_READY);Previous=Calls;
+  assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_NOT_READY);Previous=Calls;
   assert(PianoProductBootLogStage("DISPLAY",EFI_SUCCESS,0)==EFI_NOT_READY&&Calls==Previous);
-  assert(PianoProductBootLogInitialize(NULL,Alive)==EFI_INVALID_PARAMETER);
-  assert(PianoProductBootLogInitialize(&Gop,NULL)==EFI_INVALID_PARAMETER);
+  assert(PianoProductBootLogInitialize(NULL,Alive,TRUE)==EFI_INVALID_PARAMETER);
+  assert(PianoProductBootLogInitialize(&Gop,NULL,TRUE)==EFI_INVALID_PARAMETER);
   Info.HorizontalResolution=400;Previous=Calls;
-  assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_UNSUPPORTED&&Calls==Previous);
-  Live=FALSE;assert(PianoProductBootLogInitialize(&Gop,Alive)==EFI_ABORTED&&Calls==Previous);
+  assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_UNSUPPORTED&&Calls==Previous);
+  Live=FALSE;assert(PianoProductBootLogInitialize(&Gop,Alive,TRUE)==EFI_ABORTED&&Calls==Previous);
   free(Pixels);puts("Boot-log GOP pixels, visible stages, failure status, bounds and Blt/EBS fences passed");return 0;
 }
